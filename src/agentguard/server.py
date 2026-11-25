@@ -97,6 +97,7 @@ if _FASTAPI_AVAILABLE:
         mcp_flags: list[dict[str, Any]] = []
         ssrf_flags: list[dict[str, Any]] = []
         tool_arg_flags: list[dict[str, Any]] = []
+        supply_chain_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -120,6 +121,7 @@ def _to_status(guard: AgentGuard) -> Any:
         mcp_flags=[asdict(f) for f in report.mcp_flags],
         ssrf_flags=[asdict(f) for f in report.ssrf_flags],
         tool_arg_flags=[asdict(f) for f in report.tool_arg_flags],
+        supply_chain_flags=[asdict(f) for f in report.supply_chain_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -140,7 +142,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.5.2",
+        version="0.5.3",
         description="Agentic loop and safety monitor daemon",
     )
 

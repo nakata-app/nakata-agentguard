@@ -72,6 +72,7 @@ def cmd_serve(args: argparse.Namespace) -> None:
         audit_hmac_key=key,
         mcp_pins_path=getattr(args, "mcp_pins_path", None),
         ssrf_allow_hosts=getattr(args, "ssrf_allow_host", []),
+        allowed_registries=getattr(args, "allow_registry", []),
         workspace_root=args.workspace_root,
         allowed_paths=args.allow_path,
         halt_on_severity=args.halt_severity,
@@ -124,6 +125,11 @@ def cmd_check(args: argparse.Namespace) -> None:
         print("[agentguard] HALT: tool argument boundary", file=sys.stderr)
         sys.exit(2)
 
+    from agentguard.detectors.supply_chain_guard import scan_supply_chain_and_exfil
+    if scan_supply_chain_and_exfil(tool, parsed_args, allowed_registries=getattr(args, "allow_registry", [])):
+        print("[agentguard] HALT: supply chain or encoded secret boundary", file=sys.stderr)
+        sys.exit(2)
+
     from agentguard.detectors.ssrf import SsrfEgressDetector
     if SsrfEgressDetector(getattr(args, "ssrf_allow_host", [])).scan_args(parsed_args):
         print("[agentguard] HALT: SSRF egress boundary", file=sys.stderr)
@@ -146,6 +152,7 @@ def cmd_check(args: argparse.Namespace) -> None:
             halt_on_severity=args.halt_severity,
             warn_on_severity=args.warn_severity,
             ssrf_allow_hosts=getattr(args, "ssrf_allow_host", []),
+            allowed_registries=getattr(args, "allow_registry", []),
         ))
         report = guard.record(tool, parsed_args, output=raw_result or None)
         action = report.action.value
@@ -383,7 +390,7 @@ def cmd_scan_mcp(args: argparse.Namespace) -> None:
             manifest = json.load(stream)
         tools = manifest.get("tools") if isinstance(manifest, dict) else manifest
         guard = AgentGuard(GuardConfig(workspace_root=args.workspace_root, allowed_paths=args.allow_path,
-                                       mcp_pins_path=args.pins_path))
+                                       mcp_pins_path=args.pins_path, allowed_registries=args.allow_registry))
         flags = []
         tool = arguments = None
         if isinstance(manifest, dict) and any(k in manifest for k in ("tool", "tool_name", "arguments", "args")):
@@ -450,6 +457,7 @@ def main() -> None:
     p_serve.add_argument("--audit-hmac-key-env")
     p_serve.add_argument("--mcp-pins-path")
     p_serve.add_argument("--ssrf-allow-host", action="append", default=[])
+    p_serve.add_argument("--allow-registry", action="append", default=[])
     p_serve.add_argument("--workspace-root")
     p_serve.add_argument("--allow-path", action="append", default=[])
 
@@ -460,6 +468,7 @@ def main() -> None:
 
     p_check.add_argument("--halt-on-secret-egress", action="store_true")
     p_check.add_argument("--ssrf-allow-host", action="append", default=[])
+    p_check.add_argument("--allow-registry", action="append", default=[])
     p_check.add_argument("--workspace-root")
     p_check.add_argument("--allow-path", action="append", default=[])
 
@@ -498,6 +507,7 @@ def main() -> None:
     p_mcp.add_argument("--pins-path")
     p_mcp.add_argument("--workspace-root")
     p_mcp.add_argument("--allow-path", action="append", default=[])
+    p_mcp.add_argument("--allow-registry", action="append", default=[])
     p_verify = sub.add_parser("verify-audit", help="verify JSONL audit integrity")
     p_verify.add_argument("file")
     p_verify.add_argument("--hmac-key-env")

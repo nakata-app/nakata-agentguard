@@ -113,8 +113,8 @@ def verify_audit_chain(path, hmac_key=None) -> tuple[bool, int, str, str | None]
 
 
 def _validate_counts(counts):
-    if (not isinstance(counts, dict) or set(counts) != {"tool_arg_count"}
-            or type(counts["tool_arg_count"]) is not int or counts["tool_arg_count"] < 0):
+    if (not isinstance(counts, dict) or set(counts) not in ({"tool_arg_count"}, {"tool_arg_count", "supply_chain_count"})
+            or any(type(v) is not int or v < 0 for v in counts.values())):
         raise ValueError("invalid audit summary counts")
 
 

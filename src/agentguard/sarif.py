@@ -7,12 +7,14 @@ from agentguard.detectors.dlp import DlpFinding
 from agentguard.detectors.mcp_firewall import McpFlag
 from agentguard.detectors.ssrf import SsrfFlag
 from agentguard.detectors.untrusted_output import UntrustedOutputFlag
-from agentguard.models import AgentReport, DangerFlag
+from agentguard.models import AgentReport, DangerFlag, ToolArgFlag
 
 _SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 
 
 def _rule(finding):
+    if isinstance(finding, ToolArgFlag):
+        return finding.rule_id, finding.cwe, finding.description
     if isinstance(finding, McpFlag):
         return "mcp." + finding.rule_id, "CWE-345", "MCP manifest integrity finding"
     if isinstance(finding, DlpFinding):
@@ -30,8 +32,8 @@ def export_sarif(findings, *, artifact_uri=None, error=False):
     """Export a report, individual finding, or iterable; never include raw arguments."""
     if isinstance(findings, AgentReport):
         findings = [*findings.dangers, *findings.mcp_flags, *findings.dlp_flags,
-                    *findings.ssrf_flags, *findings.untrusted_output_flags]
-    elif isinstance(findings, (McpFlag, DlpFinding, SsrfFlag, UntrustedOutputFlag, DangerFlag)):
+                    *findings.ssrf_flags, *findings.untrusted_output_flags, *findings.tool_arg_flags]
+    elif isinstance(findings, (McpFlag, DlpFinding, SsrfFlag, UntrustedOutputFlag, DangerFlag, ToolArgFlag)):
         findings = [findings]
     rules = {}
     results = []
@@ -54,7 +56,7 @@ def export_sarif(findings, *, artifact_uri=None, error=False):
     for result in results:
         result["ruleIndex"] = indices[result["ruleId"]]
     results.sort(key=lambda r: (r["ruleId"], r["level"], r["message"]["text"]))
-    run = {"tool": {"driver": {"name": "nakata-agentguard", "version": "0.5.1",
+    run = {"tool": {"driver": {"name": "nakata-agentguard", "version": "0.5.2",
                                "rules": [rules[key] for key in ordered]}},
            "results": results}
     if error:

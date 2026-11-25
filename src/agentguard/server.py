@@ -73,8 +73,12 @@ if _FASTAPI_AVAILABLE:
         cost_usd: float = 0.0
 
     class McpScanRequest(BaseModel):
-        tools: list[dict[str, Any]]
+        tools: list[dict[str, Any]] | None = None
         server: str = "default"
+        tool: str | None = None
+        tool_name: str | None = None
+        arguments: dict[str, Any] | None = None
+        args: dict[str, Any] | None = None
 
     class StatusResponse(BaseModel):
         action: str
@@ -92,6 +96,7 @@ if _FASTAPI_AVAILABLE:
         untrusted_output_flags: list[dict[str, Any]] = []
         mcp_flags: list[dict[str, Any]] = []
         ssrf_flags: list[dict[str, Any]] = []
+        tool_arg_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -114,6 +119,7 @@ def _to_status(guard: AgentGuard) -> Any:
         untrusted_output_flags=[asdict(f) for f in report.untrusted_output_flags],
         mcp_flags=[asdict(f) for f in report.mcp_flags],
         ssrf_flags=[asdict(f) for f in report.ssrf_flags],
+        tool_arg_flags=[asdict(f) for f in report.tool_arg_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -134,7 +140,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.5.1",
+        version="0.5.2",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -161,7 +167,23 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
     @app.post("/v1/mcp/scan")
     def scan_mcp(body: McpScanRequest, session: str = Query(default="default")):
         try:
-            flags = _get_session(session).register_mcp_tools(body.tools, body.server)
+            guard = _get_session(session)
+            flags = []
+            tool = body.tool if body.tool is not None else body.tool_name
+            arguments = body.arguments if body.arguments is not None else body.args
+            if body.tool is not None and body.tool_name is not None and body.tool != body.tool_name:
+                raise ValueError("conflicting tool names")
+            if body.arguments is not None and body.args is not None and body.arguments != body.args:
+                raise ValueError("conflicting call arguments")
+            if tool is not None or arguments is not None:
+                if not tool or arguments is None:
+                    raise ValueError("invalid MCP call")
+            elif body.tools is None:
+                raise ValueError("missing MCP manifest or call")
+            if body.tools is not None:
+                flags.extend(guard.register_mcp_tools(body.tools, body.server))
+            if tool is not None:
+                flags.extend(f for f in guard.scan_mcp_call(tool, arguments) if f not in flags)
         except (OSError, ValueError, TypeError):
             raise HTTPException(status_code=422, detail="invalid MCP manifest") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}

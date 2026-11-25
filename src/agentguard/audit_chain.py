@@ -74,8 +74,11 @@ def _verify(stream, key):
                 raise ValueError("noncanonical record")
             digest = record.pop("entry_hash")
             signature = record.pop("hmac_sha256", None)
-            if set(record) != {"seq", "timestamp", "prev_hash", "call_key", "action", "findings_digest"}:
+            required = {"seq", "timestamp", "prev_hash", "call_key", "action", "findings_digest"}
+            if set(record) not in (required, required | {"summary_counts"}):
                 raise ValueError("invalid fields")
+            if "summary_counts" in record:
+                _validate_counts(record["summary_counts"])
             if type(record["seq"]) is not int or record["seq"] != count + 1 or record["prev_hash"] != head:
                 raise ValueError("sequence or previous hash mismatch")
             if (type(record["timestamp"]) not in (int, float) or not math.isfinite(record["timestamp"])
@@ -109,6 +112,12 @@ def verify_audit_chain(path, hmac_key=None) -> tuple[bool, int, str, str | None]
         return False, 0, GENESIS, "cannot safely open or verify audit file"
 
 
+def _validate_counts(counts):
+    if (not isinstance(counts, dict) or set(counts) != {"tool_arg_count"}
+            or type(counts["tool_arg_count"]) is not int or counts["tool_arg_count"] < 0):
+        raise ValueError("invalid audit summary counts")
+
+
 class TamperEvidentAuditChain:
     def __init__(self, path, audit_hmac_key=None, *, hmac_key=None):
         if audit_hmac_key is not None and hmac_key is not None:
@@ -116,7 +125,7 @@ class TamperEvidentAuditChain:
         self.path = path
         self._key = _key(audit_hmac_key if hmac_key is None else hmac_key)
 
-    def append(self, call_key: str, action: str, findings: Any = None, *, timestamp=None) -> str:
+    def append(self, call_key: str, action: str, findings: Any = None, *, timestamp=None, summary_counts=None) -> str:
         import fcntl
 
         if not isinstance(call_key, str) or not isinstance(action, str):
@@ -132,6 +141,9 @@ class TamperEvidentAuditChain:
             record = {"seq": count + 1, "timestamp": time.time() if timestamp is None else timestamp,
                       "prev_hash": head, "call_key": call_key, "action": action,
                       "findings_digest": _digest(findings)}
+            if summary_counts is not None:
+                _validate_counts(summary_counts)
+                record["summary_counts"] = dict(summary_counts)
             digest = _digest(record)
             record["entry_hash"] = digest
             if self._key is not None:

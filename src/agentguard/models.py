@@ -133,6 +133,15 @@ class SessionStats:
 
 
 @dataclass
+class ToolArgFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -149,6 +158,7 @@ class AgentReport:
     redacted_output: str | None = None
     audit_entry_hash: str | None = None
     ssrf_flags: list = field(default_factory=list)
+    tool_arg_flags: list[ToolArgFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -183,6 +193,7 @@ class AgentReport:
             "untrusted_output_flags": [asdict(f) for f in self.untrusted_output_flags],
             "mcp_flags": [asdict(f) for f in self.mcp_flags],
             "ssrf_flags": [asdict(f) for f in self.ssrf_flags],
+            "tool_arg_flags": [asdict(f) for f in self.tool_arg_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

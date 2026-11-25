@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from collections import Counter
@@ -14,6 +15,7 @@ from agentguard.detectors.mcp_firewall import McpFirewall
 from agentguard.detectors.output import OutputMonitor
 from agentguard.detectors.rate import RateMonitor
 from agentguard.detectors.ssrf import SsrfEgressDetector
+from agentguard.detectors.tool_arg_firewall import scan_tool_arguments
 from agentguard.detectors.untrusted_output import UntrustedOutputScanner
 from agentguard.models import Action, AgentReport, SessionStats, ToolCall
 
@@ -66,6 +68,10 @@ class GuardConfig:
     audit_hmac_key: str | None = field(default=None, repr=False)
     mcp_pins_path: str | None = None
     ssrf_allow_hosts: list[str] = field(default_factory=list)
+    enable_tool_arg_firewall: bool = True
+    workspace_root: str | None = None
+    allowed_paths: list[str] = field(default_factory=list)
+    allow_shell_operators: bool = False
 
     @classmethod
     def from_file(cls, path: str) -> GuardConfig:
@@ -107,6 +113,20 @@ class GuardConfig:
             if not isinstance(hosts, list) or not all(isinstance(h, str) for h in hosts):
                 raise ValueError("ssrf_allow_hosts must be a list of strings")
             kwargs["ssrf_allow_hosts"] = hosts
+        for key in ("enable_tool_arg_firewall", "allow_shell_operators"):
+            if key in guard_section:
+                if type(guard_section[key]) is not bool:
+                    raise ValueError(f"{key} must be a boolean")
+                kwargs[key] = guard_section[key]
+        if "workspace_root" in guard_section:
+            if not isinstance(guard_section["workspace_root"], str):
+                raise ValueError("workspace_root must be a string")
+            kwargs["workspace_root"] = guard_section["workspace_root"]
+        if "allowed_paths" in guard_section:
+            paths = guard_section["allowed_paths"]
+            if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+                raise ValueError("allowed_paths must be a list of strings")
+            kwargs["allowed_paths"] = paths
         cfg = cls(**kwargs)
         cfg.allowlist = loaded["allowlist"]
         return cfg
@@ -197,6 +217,26 @@ class AgentGuard:
             return self._mcp.register_persistent(self.config.mcp_pins_path, tools, server, reapprove=reapprove)
         return self._mcp.register(tools, server, reapprove=reapprove)
 
+    def _scan_tool_args(self, tool_name, arguments):
+        if not self.config.enable_tool_arg_firewall:
+            return []
+        return scan_tool_arguments(tool_name, arguments, workspace_root=self.config.workspace_root,
+                                   allowed_paths=self.config.allowed_paths,
+                                   allow_shell_operators=self.config.allow_shell_operators)
+
+    def scan_mcp_call(self, tool_name, arguments):
+        """Inspect before execution; return findings without recording an executed call."""
+        tool_flags = self._scan_tool_args(tool_name, arguments)
+        flags = [*tool_flags, *self._mcp.flags_for(tool_name), *self._ssrf.scan_args(arguments)]
+        if self.config.enable_dlp and self.config.halt_on_secret_egress:
+            flags.extend(self._dlp.scan_args(arguments))
+        if self._audit is not None:
+            key = "mcp-preflight:" + hashlib.sha256(tool_name.encode("utf-8", "surrogatepass")).hexdigest()
+            self._audit.append(key, "halt" if flags else "continue",
+                               {"tool_arg_count": len(tool_flags), "findings": [asdict(f) for f in flags]},
+                               summary_counts={"tool_arg_count": len(tool_flags)})
+        return flags
+
     def redact_text(self, text: str):
         return self._dlp.redact(text)
 
@@ -228,9 +268,12 @@ class AgentGuard:
                      "untrusted": [asdict(f) for f in report.untrusted_output_flags],
                      "mcp": [asdict(f) for f in report.mcp_flags],
                      "ssrf": [asdict(f) for f in report.ssrf_flags],
+                     "tool_arg_count": len(report.tool_arg_flags),
+                     "tool_args": [asdict(f) for f in report.tool_arg_flags],
                      "danger": [d.category.value for d in report.dangers],
                      "output": [f.issue.value for f in report.output_flags],
                      "loop": report.loop.loop_type.value if report.loop else None},
+                    summary_counts={"tool_arg_count": len(report.tool_arg_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
@@ -334,6 +377,12 @@ class AgentGuard:
         untrusted_flags = self._untrusted.scan(latest.output) if self.config.enable_untrusted_output_scan else []
         mcp_flags = self._mcp.flags_for(latest.tool)
         ssrf_flags = self._ssrf.scan_args(latest.args)
+        # Apply the same boundary to recorded calls as to explicit preflight.
+        tool_arg_flags = self._scan_tool_args(latest.tool, latest.args)
+        if tool_arg_flags:
+            action = Action.HALT
+            reasons.append("tool argument boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:TOOL_ARGUMENT]") for d in dangers]
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -367,6 +416,7 @@ class AgentGuard:
             untrusted_output_flags=untrusted_flags,
             mcp_flags=mcp_flags,
             ssrf_flags=ssrf_flags,
+            tool_arg_flags=tool_arg_flags,
             redacted_output=redacted_output,
         )
 

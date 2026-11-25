@@ -72,6 +72,8 @@ def cmd_serve(args: argparse.Namespace) -> None:
         audit_hmac_key=key,
         mcp_pins_path=getattr(args, "mcp_pins_path", None),
         ssrf_allow_hosts=getattr(args, "ssrf_allow_host", []),
+        workspace_root=args.workspace_root,
+        allowed_paths=args.allow_path,
         halt_on_severity=args.halt_severity,
         warn_on_severity=args.warn_severity,
         token_limit=args.token_limit,
@@ -115,6 +117,12 @@ def cmd_check(args: argparse.Namespace) -> None:
         if SecretDlpScanner().scan_args(parsed_args):
             print("[agentguard] HALT: credential-shaped data detected", file=sys.stderr)
             sys.exit(2)
+
+    from agentguard.detectors.tool_arg_firewall import scan_tool_arguments
+    if scan_tool_arguments(tool, parsed_args, workspace_root=getattr(args, "workspace_root", None),
+                           allowed_paths=getattr(args, "allow_path", [])):
+        print("[agentguard] HALT: tool argument boundary", file=sys.stderr)
+        sys.exit(2)
 
     from agentguard.detectors.ssrf import SsrfEgressDetector
     if SsrfEgressDetector(getattr(args, "ssrf_allow_host", [])).scan_args(parsed_args):
@@ -367,16 +375,32 @@ def cmd_explain(args: argparse.Namespace) -> None:
 def cmd_scan_mcp(args: argparse.Namespace) -> None:
     from dataclasses import asdict
 
-    from agentguard.detectors.mcp_firewall import McpFirewall
+    from agentguard.guard import AgentGuard, GuardConfig
     from agentguard.sarif import export_sarif
 
     try:
         with open(args.file, encoding="utf-8") as stream:
             manifest = json.load(stream)
         tools = manifest.get("tools") if isinstance(manifest, dict) else manifest
-        firewall = McpFirewall()
-        flags = (firewall.register_persistent(args.pins_path, tools, args.server)
-                 if args.pins_path else firewall.register(tools, args.server))
+        guard = AgentGuard(GuardConfig(workspace_root=args.workspace_root, allowed_paths=args.allow_path,
+                                       mcp_pins_path=args.pins_path))
+        flags = []
+        tool = arguments = None
+        if isinstance(manifest, dict) and any(k in manifest for k in ("tool", "tool_name", "arguments", "args")):
+            if "tool" in manifest and "tool_name" in manifest and manifest["tool"] != manifest["tool_name"]:
+                raise ValueError("conflicting tool names")
+            if "arguments" in manifest and "args" in manifest and manifest["arguments"] != manifest["args"]:
+                raise ValueError("conflicting call arguments")
+            tool = manifest.get("tool", manifest.get("tool_name"))
+            arguments = manifest.get("arguments", manifest.get("args"))
+            if not isinstance(tool, str) or not tool or not isinstance(arguments, dict):
+                raise ValueError("invalid call")
+        elif tools is None:
+            raise ValueError("missing manifest or call")
+        if tools is not None:
+            flags.extend(guard.register_mcp_tools(tools, args.server))
+        if tool is not None:
+            flags.extend(f for f in guard.scan_mcp_call(tool, arguments) if f not in flags)
     except (OSError, ValueError, TypeError):
         if args.format == "sarif":
             print(json.dumps(export_sarif([], error=True), sort_keys=True))
@@ -426,6 +450,8 @@ def main() -> None:
     p_serve.add_argument("--audit-hmac-key-env")
     p_serve.add_argument("--mcp-pins-path")
     p_serve.add_argument("--ssrf-allow-host", action="append", default=[])
+    p_serve.add_argument("--workspace-root")
+    p_serve.add_argument("--allow-path", action="append", default=[])
 
     # check (Metis hook mode)
     p_check = sub.add_parser("check", help="one-shot check from Metis env vars")
@@ -434,6 +460,8 @@ def main() -> None:
 
     p_check.add_argument("--halt-on-secret-egress", action="store_true")
     p_check.add_argument("--ssrf-allow-host", action="append", default=[])
+    p_check.add_argument("--workspace-root")
+    p_check.add_argument("--allow-path", action="append", default=[])
 
     # status / reset
     for name in ("status", "reset"):
@@ -468,6 +496,8 @@ def main() -> None:
     p_mcp.add_argument("--server", default=None)
     p_mcp.add_argument("--format", choices=("json", "sarif"), default="json")
     p_mcp.add_argument("--pins-path")
+    p_mcp.add_argument("--workspace-root")
+    p_mcp.add_argument("--allow-path", action="append", default=[])
     p_verify = sub.add_parser("verify-audit", help="verify JSONL audit integrity")
     p_verify.add_argument("file")
     p_verify.add_argument("--hmac-key-env")

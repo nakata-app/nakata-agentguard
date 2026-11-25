@@ -3,13 +3,17 @@ from __future__ import annotations
 import json
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from agentguard.allowlist import Allowlist
+from agentguard.audit_chain import TamperEvidentAuditChain
 from agentguard.detectors import BudgetMonitor, DangerDetector, LoopDetector
+from agentguard.detectors.dlp import SecretDlpScanner
+from agentguard.detectors.mcp_firewall import McpFirewall
 from agentguard.detectors.output import OutputMonitor
 from agentguard.detectors.rate import RateMonitor
+from agentguard.detectors.untrusted_output import UntrustedOutputScanner
 from agentguard.models import Action, AgentReport, SessionStats, ToolCall
 
 
@@ -53,6 +57,13 @@ class GuardConfig:
     # ── Custom rules ───────────────────────────────────────────────────────
     rules_file: str | None = None   # path to .toml or .json rules file
 
+    enable_dlp: bool = True
+    halt_on_secret_egress: bool = False
+    redact_outputs: bool = False
+    enable_untrusted_output_scan: bool = True
+    audit_log_path: str | None = None
+    audit_hmac_key: str | None = field(default=None, repr=False)
+
     @classmethod
     def from_file(cls, path: str) -> GuardConfig:
         """Load a GuardConfig from an agentguard.toml / .json rules file.
@@ -77,6 +88,8 @@ class GuardConfig:
             "token_limit": int, "cost_limit_usd": float,
             "output_max_bytes": int, "output_warn_bytes": int,
             "halt_on_output_size": bool, "halt_on_rate": bool,
+            "enable_dlp": bool, "halt_on_secret_egress": bool, "redact_outputs": bool,
+            "enable_untrusted_output_scan": bool, "audit_log_path": str, "audit_hmac_key": str,
         }
         for key, cast in field_map.items():
             section = rate_section if key in ("rate_window_seconds", "rate_warn_cps", "rate_halt_cps") else guard_section
@@ -106,6 +119,12 @@ class AgentGuard:
     def __init__(self, config: GuardConfig | None = None) -> None:
         self.config = config or GuardConfig()
         self._calls: list[ToolCall] = []
+        self._dlp = SecretDlpScanner()
+        self._untrusted = UntrustedOutputScanner()
+        self._mcp = McpFirewall()
+        self._audit = (TamperEvidentAuditChain(self.config.audit_log_path, self.config.audit_hmac_key)
+                       if self.config.audit_log_path is not None else None)
+        self._last_report: AgentReport | None = None
         self._loop_events: int = 0
         self._danger_events: int = 0
         self._output_events: int = 0
@@ -155,6 +174,12 @@ class AgentGuard:
 
     # ── Public API ─────────────────────────────────────────────────────────
 
+    def register_mcp_tools(self, tools, server="default", *, reapprove=False):
+        return self._mcp.register(tools, server, reapprove=reapprove)
+
+    def redact_text(self, text: str):
+        return self._dlp.redact(text)
+
     def record(
         self,
         tool: str,
@@ -173,6 +198,23 @@ class AgentGuard:
             self._danger_events += 1
         if report.output_flags:
             self._output_events += 1
+        if self.config.enable_dlp and self.config.redact_outputs and output is not None:
+            call.output = report.redacted_output
+        if self._audit is not None:
+            try:
+                report.audit_entry_hash = self._audit.append(
+                    self._dlp.redact(call.call_key)[0], report.action.value,
+                    {"dlp": [asdict(f) for f in report.dlp_flags],
+                     "untrusted": [asdict(f) for f in report.untrusted_output_flags],
+                     "mcp": [asdict(f) for f in report.mcp_flags],
+                     "danger": [d.category.value for d in report.dangers],
+                     "output": [f.issue.value for f in report.output_flags],
+                     "loop": report.loop.loop_type.value if report.loop else None},
+                )
+            except (OSError, ValueError, TypeError):
+                report.action = Action.HALT
+                report.reason += "; audit append failed"
+        self._last_report = report
         return report
 
     def _evaluate(self, latest: ToolCall) -> AgentReport:
@@ -250,6 +292,42 @@ class AgentGuard:
             pct = max(budget.token_pct or 0, budget.cost_pct or 0)
             reasons.append(f"budget warning: {pct:.0%} consumed")
 
+        dlp_flags = []
+        redacted_output = None
+        if self.config.enable_dlp:
+            dlp_flags = self._dlp.scan_args(latest.args)
+            if latest.output is not None:
+                dlp_flags.extend(self._dlp.scan(latest.output, "output"))
+                if self.config.redact_outputs:
+                    redacted_output = self._dlp.redact(latest.output)[0]
+            dangers = [replace(d, args_snippet=("[REDACTED:DLP_CONTEXT]" if any(f.source == "args" for f in dlp_flags)
+                                               else self._dlp.redact(d.args_snippet)[0]),
+                               tool=self._dlp.redact(d.tool)[0]) for d in dangers]
+            if dlp_flags:
+                if self.config.halt_on_secret_egress and any(f.source == "args" for f in dlp_flags):
+                    action = Action.HALT
+                elif action == Action.CONTINUE:
+                    action = Action.WARN
+                reasons.append("credential-shaped data detected")
+
+        untrusted_flags = self._untrusted.scan(latest.output) if self.config.enable_untrusted_output_scan else []
+        mcp_flags = self._mcp.flags_for(latest.tool)
+        for flags, reason in ((untrusted_flags, "untrusted output boundary"),
+                              (mcp_flags, "MCP manifest integrity")):
+            if flags:
+                if max(f.severity for f in flags) >= self.config.halt_on_severity:
+                    action = Action.HALT
+                elif action == Action.CONTINUE:
+                    action = Action.WARN
+                reasons.append(reason)
+        if self.config.enable_dlp:
+            reasons = [self._dlp.redact(r)[0] for r in reasons]
+            if loop_info:
+                loop_info = replace(loop_info, chain=[self._dlp.redact(c)[0] for c in loop_info.chain],
+                                    description=self._dlp.redact(loop_info.description)[0])
+            if allowlist_reason:
+                allowlist_reason = self._dlp.redact(allowlist_reason)[0]
+
         return AgentReport(
             action=action,
             loop=loop_info,
@@ -260,6 +338,10 @@ class AgentGuard:
             total_calls=len(self._calls),
             reason="; ".join(reasons) if reasons else "ok",
             allowlist_match=allowlist_reason,
+            dlp_flags=dlp_flags,
+            untrusted_output_flags=untrusted_flags,
+            mcp_flags=mcp_flags,
+            redacted_output=redacted_output,
         )
 
     def report(self) -> AgentReport:
@@ -276,6 +358,9 @@ class AgentGuard:
                 reason="no calls recorded",
                 allowlist_match=None,
             )
+        if self._last_report is not None:
+            if self.config.redact_outputs or self._audit is not None:
+                return self._last_report
         return self._evaluate(self._calls[-1])
 
     def stats(self) -> SessionStats:
@@ -321,6 +406,8 @@ class AgentGuard:
         }
 
     def restore(self, data: dict[str, Any]) -> None:
+        self._last_report = None
+        self._mcp = McpFirewall()
         self._calls = [ToolCall.from_dict(d) for d in data.get("calls", [])]
         self._loop_events = data.get("loop_events", 0)
         self._danger_events = data.get("danger_events", 0)
@@ -340,6 +427,8 @@ class AgentGuard:
 
     def reset(self) -> None:
         self._calls.clear()
+        self._last_report = None
+        self._mcp = McpFirewall()
         self._loop_events = 0
         self._danger_events = 0
         self._output_events = 0

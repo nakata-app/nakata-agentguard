@@ -61,7 +61,15 @@ def cmd_serve(args: argparse.Namespace) -> None:
     from agentguard.guard import GuardConfig
     from agentguard.server import serve
 
+    key_env = getattr(args, "audit_hmac_key_env", None)
+    key = os.environ.get(key_env) if key_env else None
+    if key_env and not key:
+        sys.exit("audit HMAC key environment variable is unset or empty")
     config = GuardConfig(
+        halt_on_secret_egress=getattr(args, "halt_on_secret_egress", False),
+        redact_outputs=getattr(args, "redact_outputs", False),
+        audit_log_path=getattr(args, "audit_log_path", None),
+        audit_hmac_key=key,
         halt_on_severity=args.halt_severity,
         warn_on_severity=args.warn_severity,
         token_limit=args.token_limit,
@@ -99,6 +107,12 @@ def cmd_check(args: argparse.Namespace) -> None:
         parsed_args: dict[str, Any] = json.loads(raw_args) if raw_args else {}
     except json.JSONDecodeError:
         parsed_args = {"raw": raw_args}
+
+    if getattr(args, "halt_on_secret_egress", False):
+        from agentguard.detectors.dlp import SecretDlpScanner
+        if SecretDlpScanner().scan_args(parsed_args):
+            print("[agentguard] HALT: credential-shaped data detected", file=sys.stderr)
+            sys.exit(2)
 
     daemon_url = os.environ.get("AGENTGUARD_URL", "http://127.0.0.1:7420")
     result = _post_to_daemon(
@@ -342,6 +356,37 @@ def cmd_explain(args: argparse.Namespace) -> None:
 
 # ── Main ───────────────────────────────────────────────────────────────────
 
+def cmd_scan_mcp(args: argparse.Namespace) -> None:
+    from dataclasses import asdict
+
+    from agentguard.detectors.mcp_firewall import McpFirewall
+
+    try:
+        with open(args.file, encoding="utf-8") as stream:
+            manifest = json.load(stream)
+        tools = manifest.get("tools") if isinstance(manifest, dict) else manifest
+        flags = McpFirewall().register(tools, args.server)
+    except (OSError, ValueError, TypeError):
+        print(json.dumps({"ok": False, "error": "invalid manifest"}))
+        sys.exit(2)
+    print(json.dumps({"ok": not flags, "flags": [asdict(f) for f in flags]}))
+    if flags:
+        sys.exit(2)
+
+
+def cmd_verify_audit(args: argparse.Namespace) -> None:
+    from agentguard.audit_chain import verify_audit_chain
+
+    key = os.environ.get(args.hmac_key_env) if args.hmac_key_env else None
+    if args.hmac_key_env and not key:
+        print(json.dumps({"ok": False, "error": "HMAC key environment variable is unset or empty"}))
+        sys.exit(2)
+    ok, entries, head, error = verify_audit_chain(args.file, key)
+    print(json.dumps({"ok": ok, "entries": entries, "head_hash": head, "error": error}))
+    if not ok:
+        sys.exit(2)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="agentguard", description="Agent safety monitor")
     sub = parser.add_subparsers(dest="command")
@@ -358,10 +403,17 @@ def main() -> None:
     p_serve.add_argument("--stall-threshold", type=int, default=5)
     p_serve.add_argument("--webhook-url", default=None, help="POST halt/warn events here")
 
+    p_serve.add_argument("--halt-on-secret-egress", action="store_true")
+    p_serve.add_argument("--redact-outputs", action="store_true")
+    p_serve.add_argument("--audit-log-path")
+    p_serve.add_argument("--audit-hmac-key-env")
+
     # check (Metis hook mode)
     p_check = sub.add_parser("check", help="one-shot check from Metis env vars")
     p_check.add_argument("--halt-severity", type=int, default=9)
     p_check.add_argument("--warn-severity", type=int, default=6)
+
+    p_check.add_argument("--halt-on-secret-egress", action="store_true")
 
     # status / reset
     for name in ("status", "reset"):
@@ -391,6 +443,13 @@ def main() -> None:
     p_hooks.add_argument("--install", action="store_true", help="write to ~/.claude/hooks.json")
     p_hooks.add_argument("--cmd", default=None, help="hook command (default: agentguard check)")
 
+    p_mcp = sub.add_parser("scan-mcp", help="scan an MCP manifest")
+    p_mcp.add_argument("file")
+    p_mcp.add_argument("--server", default=None)
+    p_verify = sub.add_parser("verify-audit", help="verify JSONL audit integrity")
+    p_verify.add_argument("file")
+    p_verify.add_argument("--hmac-key-env")
+
     args = parser.parse_args()
     {
         "serve": cmd_serve,
@@ -401,4 +460,6 @@ def main() -> None:
         "explain": cmd_explain,
         "init": cmd_init,
         "hooks": cmd_hooks,
+        "scan-mcp": cmd_scan_mcp,
+        "verify-audit": cmd_verify_audit,
     }.get(args.command or "", lambda _: (parser.print_help(), sys.exit(1)))(args)

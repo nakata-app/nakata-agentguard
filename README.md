@@ -101,6 +101,57 @@ guard = AgentGuard(GuardConfig(rate_halt_cps=25.0, rate_warn_cps=10.0))
 # 26 calls/second → Action.HALT
 ```
 
+## MCP and untrusted-data security (v0.5.0)
+
+The zero-dependency core now includes session-scoped MCP manifest pinning, protected-tool
+name collision detection, untrusted output scanning, credential-shape DLP and an optional
+tamper-evident audit chain.
+
+```python
+from agentguard import AgentGuard, GuardConfig, wrap_untrusted_data
+
+guard = AgentGuard(GuardConfig(halt_on_secret_egress=True, redact_outputs=True))
+flags = guard.register_mcp_tools([
+    {"name": "weather", "description": "Show example weather.",
+     "inputSchema": {"type": "object"}}
+], server="example")
+# Reject manifests with flags before exposing their tools to the agent.
+report = guard.record("weather", {"city": "Example"})
+# Enforce HALT before dispatching the tool; scan its output before forwarding it.
+safe_data = wrap_untrusted_data("weather", "Synthetic result.")
+```
+
+Use an authenticated server identity at the registration boundary. A trusted operator can
+explicitly reapprove a clean changed manifest with `reapprove=True`; the HTTP scan
+endpoint never grants reapproval. Pins are in memory and reset with the session.
+The heuristic detectors are not a sandbox, complete Unicode confusable database or
+guarantee against prompt injection. The deterministic envelope separates serialized data
+from markup; the consumer must still treat all enclosed content as untrusted.
+
+```bash
+agentguard scan-mcp manifest.json
+agentguard verify-audit audit.jsonl --hmac-key-env AUDIT_HMAC_KEY
+agentguard serve --halt-on-secret-egress --redact-outputs --audit-log-path audit.jsonl --audit-hmac-key-env AUDIT_HMAC_KEY
+agentguard check --halt-on-secret-egress
+```
+
+The optional HTTP daemon exposes `POST /v1/mcp/scan?session=default` with a JSON body
+containing `tools` and `server`. It returns `ok` and structured flags; flagged manifests
+must not be admitted. Keep the daemon on a trusted local or authenticated boundary.
+
+DLP detects common credential shapes, not all secrets. It warns by default; enable
+`halt_on_secret_egress` to block detected outbound arguments, and `redact_outputs` to
+store and return redacted output. Existing session snapshots may still contain raw
+arguments; keep them private. The caller must use the returned action and redacted
+output before any execution or transcript forwarding.
+
+Audit files require owner-only regular files with mode 0600 on POSIX systems.
+The chain uses SHA-256, optional HMAC-SHA256, locked append and fsync; retain the
+expected head externally to detect truncation or wholesale replacement. Verification
+of a signed chain requires its HMAC key. The unauthenticated chain is not proof
+against an attacker who can rewrite the entire file. Each append verifies the existing
+chain, so append cost grows with its length.
+
 ## Configuration
 
 ```python

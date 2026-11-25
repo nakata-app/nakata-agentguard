@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import Enum
 from functools import cached_property
 from typing import Any
@@ -143,6 +143,11 @@ class AgentReport:
     output_flags: list = field(default_factory=list)   # list[OutputFlag]
     rate_flag: Any = None                               # RateFlag | None
     allowlist_match: str | None = None
+    dlp_flags: list = field(default_factory=list)
+    untrusted_output_flags: list = field(default_factory=list)
+    mcp_flags: list = field(default_factory=list)
+    redacted_output: str | None = None
+    audit_entry_hash: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -173,4 +178,9 @@ class AgentReport:
             },
             "total_calls": self.total_calls,
             "reason": self.reason,
+            "dlp_flags": [asdict(f) for f in self.dlp_flags],
+            "untrusted_output_flags": [asdict(f) for f in self.untrusted_output_flags],
+            "mcp_flags": [asdict(f) for f in self.mcp_flags],
+            "redacted_output": self.redacted_output,
+            "audit_entry_hash": self.audit_entry_hash,
         }

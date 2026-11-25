@@ -13,11 +13,12 @@ from __future__ import annotations
 import json
 import time
 import urllib.request
+from dataclasses import asdict
 from typing import Any
 
 try:
     import uvicorn
-    from fastapi import FastAPI, Query
+    from fastapi import FastAPI, HTTPException, Query
     from pydantic import BaseModel
     _FASTAPI_AVAILABLE = True
 except ImportError:
@@ -71,6 +72,10 @@ if _FASTAPI_AVAILABLE:
         tokens: int = 0
         cost_usd: float = 0.0
 
+    class McpScanRequest(BaseModel):
+        tools: list[dict[str, Any]]
+        server: str = "default"
+
     class StatusResponse(BaseModel):
         action: str
         reason: str
@@ -83,6 +88,11 @@ if _FASTAPI_AVAILABLE:
         budget_warning: bool
         total_tokens: int
         total_cost_usd: float
+        dlp_flags: list[dict[str, Any]] = []
+        untrusted_output_flags: list[dict[str, Any]] = []
+        mcp_flags: list[dict[str, Any]] = []
+        redacted_output: str | None = None
+        audit_entry_hash: str | None = None
 
 
 def _to_status(guard: AgentGuard) -> Any:
@@ -99,6 +109,11 @@ def _to_status(guard: AgentGuard) -> Any:
         budget_warning=report.budget.is_warning,
         total_tokens=report.budget.total_tokens,
         total_cost_usd=report.budget.total_cost_usd,
+        dlp_flags=[asdict(f) for f in report.dlp_flags],
+        untrusted_output_flags=[asdict(f) for f in report.untrusted_output_flags],
+        mcp_flags=[asdict(f) for f in report.mcp_flags],
+        redacted_output=report.redacted_output,
+        audit_entry_hash=report.audit_entry_hash,
     )
 
 
@@ -117,7 +132,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.3.0",
+        version="0.5.0",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -140,6 +155,14 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
         if st.action in ("halt", "warn"):
             _fire_webhook(st.action, st.reason, session)
         return st
+
+    @app.post("/v1/mcp/scan")
+    def scan_mcp(body: McpScanRequest, session: str = Query(default="default")):
+        try:
+            flags = _get_session(session).register_mcp_tools(body.tools, body.server)
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=422, detail="invalid MCP manifest") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/reset")
     def reset(session: str = Query(default="default")):

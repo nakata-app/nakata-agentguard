@@ -91,6 +91,7 @@ if _FASTAPI_AVAILABLE:
         dlp_flags: list[dict[str, Any]] = []
         untrusted_output_flags: list[dict[str, Any]] = []
         mcp_flags: list[dict[str, Any]] = []
+        ssrf_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -112,6 +113,7 @@ def _to_status(guard: AgentGuard) -> Any:
         dlp_flags=[asdict(f) for f in report.dlp_flags],
         untrusted_output_flags=[asdict(f) for f in report.untrusted_output_flags],
         mcp_flags=[asdict(f) for f in report.mcp_flags],
+        ssrf_flags=[asdict(f) for f in report.ssrf_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -132,7 +134,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.5.0",
+        version="0.5.1",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -160,7 +162,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
     def scan_mcp(body: McpScanRequest, session: str = Query(default="default")):
         try:
             flags = _get_session(session).register_mcp_tools(body.tools, body.server)
-        except (ValueError, TypeError):
+        except (OSError, ValueError, TypeError):
             raise HTTPException(status_code=422, detail="invalid MCP manifest") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 

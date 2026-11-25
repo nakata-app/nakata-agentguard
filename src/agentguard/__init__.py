@@ -15,6 +15,7 @@ from agentguard.allowlist import Allowlist
 from agentguard.audit_chain import TamperEvidentAuditChain, verify_audit_chain
 from agentguard.detectors.dlp import DlpFinding, SecretDlpScanner
 from agentguard.detectors.mcp_firewall import McpFirewall, McpFlag
+from agentguard.detectors.ssrf import SsrfEgressDetector, SsrfFlag
 from agentguard.detectors.untrusted_output import UntrustedOutputFlag, UntrustedOutputScanner, wrap_untrusted_data
 from agentguard.guard import AgentGuard, GuardConfig
 from agentguard.models import (
@@ -28,8 +29,9 @@ from agentguard.models import (
     SessionStats,
     ToolCall,
 )
+from agentguard.sarif import export_sarif
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -47,6 +49,9 @@ __all__ = [
     "SecretDlpScanner",
     "McpFirewall",
     "McpFlag",
+    "SsrfEgressDetector",
+    "SsrfFlag",
+    "export_sarif",
     "UntrustedOutputFlag",
     "UntrustedOutputScanner",
     "wrap_untrusted_data",

@@ -13,6 +13,7 @@ from agentguard.detectors.dlp import SecretDlpScanner
 from agentguard.detectors.mcp_firewall import McpFirewall
 from agentguard.detectors.output import OutputMonitor
 from agentguard.detectors.rate import RateMonitor
+from agentguard.detectors.ssrf import SsrfEgressDetector
 from agentguard.detectors.untrusted_output import UntrustedOutputScanner
 from agentguard.models import Action, AgentReport, SessionStats, ToolCall
 
@@ -63,6 +64,8 @@ class GuardConfig:
     enable_untrusted_output_scan: bool = True
     audit_log_path: str | None = None
     audit_hmac_key: str | None = field(default=None, repr=False)
+    mcp_pins_path: str | None = None
+    ssrf_allow_hosts: list[str] = field(default_factory=list)
 
     @classmethod
     def from_file(cls, path: str) -> GuardConfig:
@@ -89,7 +92,7 @@ class GuardConfig:
             "output_max_bytes": int, "output_warn_bytes": int,
             "halt_on_output_size": bool, "halt_on_rate": bool,
             "enable_dlp": bool, "halt_on_secret_egress": bool, "redact_outputs": bool,
-            "enable_untrusted_output_scan": bool, "audit_log_path": str, "audit_hmac_key": str,
+            "enable_untrusted_output_scan": bool, "audit_log_path": str, "audit_hmac_key": str, "mcp_pins_path": str,
         }
         for key, cast in field_map.items():
             section = rate_section if key in ("rate_window_seconds", "rate_warn_cps", "rate_halt_cps") else guard_section
@@ -99,6 +102,11 @@ class GuardConfig:
             if key.removeprefix("rate_") in rate_section:
                 kwargs[key] = float(rate_section[key.removeprefix("rate_")])
 
+        if "ssrf_allow_hosts" in guard_section:
+            hosts = guard_section["ssrf_allow_hosts"]
+            if not isinstance(hosts, list) or not all(isinstance(h, str) for h in hosts):
+                raise ValueError("ssrf_allow_hosts must be a list of strings")
+            kwargs["ssrf_allow_hosts"] = hosts
         cfg = cls(**kwargs)
         cfg.allowlist = loaded["allowlist"]
         return cfg
@@ -121,7 +129,8 @@ class AgentGuard:
         self._calls: list[ToolCall] = []
         self._dlp = SecretDlpScanner()
         self._untrusted = UntrustedOutputScanner()
-        self._mcp = McpFirewall()
+        self._mcp = self._new_mcp()
+        self._ssrf = SsrfEgressDetector(self.config.ssrf_allow_hosts)
         self._audit = (TamperEvidentAuditChain(self.config.audit_log_path, self.config.audit_hmac_key)
                        if self.config.audit_log_path is not None else None)
         self._last_report: AgentReport | None = None
@@ -174,7 +183,18 @@ class AgentGuard:
 
     # ── Public API ─────────────────────────────────────────────────────────
 
+    def _new_mcp(self):
+        firewall = McpFirewall()
+        if self.config.mcp_pins_path is not None:
+            try:
+                firewall.load_pins(self.config.mcp_pins_path)
+            except FileNotFoundError:
+                pass
+        return firewall
+
     def register_mcp_tools(self, tools, server="default", *, reapprove=False):
+        if self.config.mcp_pins_path is not None:
+            return self._mcp.register_persistent(self.config.mcp_pins_path, tools, server, reapprove=reapprove)
         return self._mcp.register(tools, server, reapprove=reapprove)
 
     def redact_text(self, text: str):
@@ -207,6 +227,7 @@ class AgentGuard:
                     {"dlp": [asdict(f) for f in report.dlp_flags],
                      "untrusted": [asdict(f) for f in report.untrusted_output_flags],
                      "mcp": [asdict(f) for f in report.mcp_flags],
+                     "ssrf": [asdict(f) for f in report.ssrf_flags],
                      "danger": [d.category.value for d in report.dangers],
                      "output": [f.issue.value for f in report.output_flags],
                      "loop": report.loop.loop_type.value if report.loop else None},
@@ -312,6 +333,10 @@ class AgentGuard:
 
         untrusted_flags = self._untrusted.scan(latest.output) if self.config.enable_untrusted_output_scan else []
         mcp_flags = self._mcp.flags_for(latest.tool)
+        ssrf_flags = self._ssrf.scan_args(latest.args)
+        if ssrf_flags:
+            action = Action.HALT
+            reasons.append("SSRF egress boundary")
         for flags, reason in ((untrusted_flags, "untrusted output boundary"),
                               (mcp_flags, "MCP manifest integrity")):
             if flags:
@@ -341,6 +366,7 @@ class AgentGuard:
             dlp_flags=dlp_flags,
             untrusted_output_flags=untrusted_flags,
             mcp_flags=mcp_flags,
+            ssrf_flags=ssrf_flags,
             redacted_output=redacted_output,
         )
 
@@ -407,7 +433,7 @@ class AgentGuard:
 
     def restore(self, data: dict[str, Any]) -> None:
         self._last_report = None
-        self._mcp = McpFirewall()
+        self._mcp = self._new_mcp()
         self._calls = [ToolCall.from_dict(d) for d in data.get("calls", [])]
         self._loop_events = data.get("loop_events", 0)
         self._danger_events = data.get("danger_events", 0)
@@ -428,7 +454,7 @@ class AgentGuard:
     def reset(self) -> None:
         self._calls.clear()
         self._last_report = None
-        self._mcp = McpFirewall()
+        self._mcp = self._new_mcp()
         self._loop_events = 0
         self._danger_events = 0
         self._output_events = 0

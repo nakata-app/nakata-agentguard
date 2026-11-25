@@ -148,6 +148,7 @@ class AgentReport:
     mcp_flags: list = field(default_factory=list)
     redacted_output: str | None = None
     audit_entry_hash: str | None = None
+    ssrf_flags: list = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -181,6 +182,7 @@ class AgentReport:
             "dlp_flags": [asdict(f) for f in self.dlp_flags],
             "untrusted_output_flags": [asdict(f) for f in self.untrusted_output_flags],
             "mcp_flags": [asdict(f) for f in self.mcp_flags],
+            "ssrf_flags": [asdict(f) for f in self.ssrf_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

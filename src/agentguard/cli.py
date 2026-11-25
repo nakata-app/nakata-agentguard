@@ -70,6 +70,8 @@ def cmd_serve(args: argparse.Namespace) -> None:
         redact_outputs=getattr(args, "redact_outputs", False),
         audit_log_path=getattr(args, "audit_log_path", None),
         audit_hmac_key=key,
+        mcp_pins_path=getattr(args, "mcp_pins_path", None),
+        ssrf_allow_hosts=getattr(args, "ssrf_allow_host", []),
         halt_on_severity=args.halt_severity,
         warn_on_severity=args.warn_severity,
         token_limit=args.token_limit,
@@ -114,6 +116,11 @@ def cmd_check(args: argparse.Namespace) -> None:
             print("[agentguard] HALT: credential-shaped data detected", file=sys.stderr)
             sys.exit(2)
 
+    from agentguard.detectors.ssrf import SsrfEgressDetector
+    if SsrfEgressDetector(getattr(args, "ssrf_allow_host", [])).scan_args(parsed_args):
+        print("[agentguard] HALT: SSRF egress boundary", file=sys.stderr)
+        sys.exit(2)
+
     daemon_url = os.environ.get("AGENTGUARD_URL", "http://127.0.0.1:7420")
     result = _post_to_daemon(
         f"{daemon_url}/record",
@@ -130,6 +137,7 @@ def cmd_check(args: argparse.Namespace) -> None:
         guard = AgentGuard(GuardConfig(
             halt_on_severity=args.halt_severity,
             warn_on_severity=args.warn_severity,
+            ssrf_allow_hosts=getattr(args, "ssrf_allow_host", []),
         ))
         report = guard.record(tool, parsed_args, output=raw_result or None)
         action = report.action.value
@@ -360,16 +368,25 @@ def cmd_scan_mcp(args: argparse.Namespace) -> None:
     from dataclasses import asdict
 
     from agentguard.detectors.mcp_firewall import McpFirewall
+    from agentguard.sarif import export_sarif
 
     try:
         with open(args.file, encoding="utf-8") as stream:
             manifest = json.load(stream)
         tools = manifest.get("tools") if isinstance(manifest, dict) else manifest
-        flags = McpFirewall().register(tools, args.server)
+        firewall = McpFirewall()
+        flags = (firewall.register_persistent(args.pins_path, tools, args.server)
+                 if args.pins_path else firewall.register(tools, args.server))
     except (OSError, ValueError, TypeError):
-        print(json.dumps({"ok": False, "error": "invalid manifest"}))
+        if args.format == "sarif":
+            print(json.dumps(export_sarif([], error=True), sort_keys=True))
+        else:
+            print(json.dumps({"ok": False, "error": "invalid manifest"}))
         sys.exit(2)
-    print(json.dumps({"ok": not flags, "flags": [asdict(f) for f in flags]}))
+    if args.format == "sarif":
+        print(json.dumps(export_sarif(flags, artifact_uri=os.path.relpath(args.file)), sort_keys=True))
+    else:
+        print(json.dumps({"ok": not flags, "flags": [asdict(f) for f in flags]}))
     if flags:
         sys.exit(2)
 
@@ -407,6 +424,8 @@ def main() -> None:
     p_serve.add_argument("--redact-outputs", action="store_true")
     p_serve.add_argument("--audit-log-path")
     p_serve.add_argument("--audit-hmac-key-env")
+    p_serve.add_argument("--mcp-pins-path")
+    p_serve.add_argument("--ssrf-allow-host", action="append", default=[])
 
     # check (Metis hook mode)
     p_check = sub.add_parser("check", help="one-shot check from Metis env vars")
@@ -414,6 +433,7 @@ def main() -> None:
     p_check.add_argument("--warn-severity", type=int, default=6)
 
     p_check.add_argument("--halt-on-secret-egress", action="store_true")
+    p_check.add_argument("--ssrf-allow-host", action="append", default=[])
 
     # status / reset
     for name in ("status", "reset"):
@@ -446,6 +466,8 @@ def main() -> None:
     p_mcp = sub.add_parser("scan-mcp", help="scan an MCP manifest")
     p_mcp.add_argument("file")
     p_mcp.add_argument("--server", default=None)
+    p_mcp.add_argument("--format", choices=("json", "sarif"), default="json")
+    p_mcp.add_argument("--pins-path")
     p_verify = sub.add_parser("verify-audit", help="verify JSONL audit integrity")
     p_verify.add_argument("file")
     p_verify.add_argument("--hmac-key-env")

@@ -1,0 +1,64 @@
+"""Deterministic, secret-minimizing SARIF 2.1.0 export."""
+from __future__ import annotations
+
+from urllib.parse import quote
+
+from agentguard.detectors.dlp import DlpFinding
+from agentguard.detectors.mcp_firewall import McpFlag
+from agentguard.detectors.ssrf import SsrfFlag
+from agentguard.detectors.untrusted_output import UntrustedOutputFlag
+from agentguard.models import AgentReport, DangerFlag
+
+_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
+
+
+def _rule(finding):
+    if isinstance(finding, McpFlag):
+        return "mcp." + finding.rule_id, "CWE-345", "MCP manifest integrity finding"
+    if isinstance(finding, DlpFinding):
+        return "dlp." + finding.rule_id, "CWE-200", "Credential-shaped data detected"
+    if isinstance(finding, SsrfFlag):
+        return finding.rule_id, "CWE-918", "Unsafe outbound URL detected"
+    if isinstance(finding, UntrustedOutputFlag):
+        return "output." + finding.rule_id, "CWE-74", "Untrusted output boundary finding"
+    if isinstance(finding, DangerFlag):
+        return "danger." + finding.category.value, "CWE-20", "Risky tool argument pattern"
+    raise TypeError("unsupported SARIF finding")
+
+
+def export_sarif(findings, *, artifact_uri=None, error=False):
+    """Export a report, individual finding, or iterable; never include raw arguments."""
+    if isinstance(findings, AgentReport):
+        findings = [*findings.dangers, *findings.mcp_flags, *findings.dlp_flags,
+                    *findings.ssrf_flags, *findings.untrusted_output_flags]
+    elif isinstance(findings, (McpFlag, DlpFinding, SsrfFlag, UntrustedOutputFlag, DangerFlag)):
+        findings = [findings]
+    rules = {}
+    results = []
+    for finding in findings:
+        rule_id, cwe, message = _rule(finding)
+        rules[rule_id] = {
+            "id": rule_id, "shortDescription": {"text": message},
+            "properties": {"tags": ["security", "external/cwe/" + cwe.lower()]},
+        }
+        result = {"ruleId": rule_id, "level": "error" if finding.severity >= 9 else "warning",
+                  "message": {"text": message}}
+        if artifact_uri is not None:
+            result["locations"] = [{"physicalLocation": {
+                "artifactLocation": {"uri": quote(str(artifact_uri), safe="/-._~")},
+                "region": {"startLine": 1},
+            }}]
+        results.append(result)
+    ordered = sorted(rules)
+    indices = {rule_id: i for i, rule_id in enumerate(ordered)}
+    for result in results:
+        result["ruleIndex"] = indices[result["ruleId"]]
+    results.sort(key=lambda r: (r["ruleId"], r["level"], r["message"]["text"]))
+    run = {"tool": {"driver": {"name": "nakata-agentguard", "version": "0.5.1",
+                               "rules": [rules[key] for key in ordered]}},
+           "results": results}
+    if error:
+        run["invocations"] = [{"executionSuccessful": False, "toolExecutionNotifications": [
+            {"level": "error", "message": {"text": "Invalid manifest or unsafe pin store"}}
+        ]}]
+    return {"$schema": _SCHEMA, "version": "2.1.0", "runs": [run]}

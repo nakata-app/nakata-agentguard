@@ -1,16 +1,73 @@
-"""Session-scoped MCP schema integrity and heuristic poisoning checks."""
+"""MCP schema integrity and private, bounded digest persistence."""
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
+import os
 import re
+import stat
+import tempfile
 import threading
 import unicodedata
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from agentguard.detectors.dlp import SecretDlpScanner
 from agentguard.detectors.untrusted_output import ANSI, INVISIBLE, ROLE
+
+MAX_PIN_BYTES = 2 * 1024 * 1024
+_PIN_FORMAT = "agentguard.mcp-pins.v1"
+
+
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate pin-store JSON key")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_):
+    raise ValueError("non-finite pin-store JSON")
+
+
+def _read_pins(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_size > MAX_PIN_BYTES):
+            raise ValueError("pin store must be a bounded owner-only 0600 regular file")
+        raw = stream.read(MAX_PIN_BYTES + 1)
+    if len(raw) > MAX_PIN_BYTES:
+        raise ValueError("pin store too large")
+    data = json.loads(raw, object_pairs_hook=_unique, parse_constant=_reject_constant)
+    if (not isinstance(data, dict) or set(data) != {"format", "pins"}
+            or data["format"] != _PIN_FORMAT or not isinstance(data["pins"], list)):
+        raise ValueError("invalid pin manifest")
+    pins = {}
+    for row in data["pins"]:
+        if not isinstance(row, dict) or set(row) != {"server", "tool", "sha256"}:
+            raise ValueError("invalid pin record")
+        server, tool, digest = row["server"], row["tool"], row["sha256"]
+        if (not isinstance(server, str) or not server or not isinstance(tool, str) or not tool
+                or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                or (server, tool) in pins):
+            raise ValueError("invalid or duplicate pin record")
+        pins[server, tool] = digest
+    return pins
+
+
+def _existing_pins(path):
+    try:
+        return _read_pins(path)
+    except FileNotFoundError:
+        return {}
+
 
 PROTECTED = frozenset(("bash", "read_file", "write_file", "edit_file", "http_request"))
 _CONFUSABLE = str.maketrans({
@@ -68,6 +125,65 @@ class McpFirewall:
         self._flags: dict[tuple[str, str], list[McpFlag]] = {}
         self._trusted = frozenset(trusted_servers)
         self._lock = threading.RLock()
+
+    def load_pins(self, path):
+        """Replace pins only after successful validation; missing files are not silently accepted."""
+        with self._lock:
+            pins = _read_pins(path)
+            self._pins = pins
+            self._flags.clear()
+
+    def save_pins(self, path):
+        """Persist canonical digests atomically; never overwrite an unsafe destination."""
+        with self._lock:
+            path = Path(path)
+            _existing_pins(path)
+            payload = json.dumps(
+                {"format": _PIN_FORMAT, "pins": [
+                    {"server": server, "tool": tool, "sha256": digest}
+                    for (server, tool), digest in sorted(self._pins.items())
+                ]}, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+            ).encode() + b"\n"
+            if len(payload) > MAX_PIN_BYTES:
+                raise ValueError("pin store too large")
+            fd, temp = tempfile.mkstemp(prefix=".agentguard-pins-", dir=path.parent)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    os.fchmod(stream.fileno(), 0o600)
+                    stream.write(payload)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                _existing_pins(path)
+                os.replace(temp, path)
+                directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+            finally:
+                if os.path.lexists(temp):
+                    os.unlink(temp)
+
+    def register_persistent(self, path, tools, server="default", *, reapprove=False):
+        """Serialize cooperating registrations across processes using the parent directory."""
+        with self._lock:
+            directory = os.open(Path(path).parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                fcntl.flock(directory, fcntl.LOCK_EX)
+                old_pins, old_flags = self._pins.copy(), self._flags.copy()
+                try:
+                    self._pins = _existing_pins(path)
+                    flags = self.register(tools, server, reapprove=reapprove)
+                    if not flags:
+                        self.save_pins(path)
+                    else:
+                        self._pins = _existing_pins(path)
+                    return flags
+                except BaseException:
+                    self._pins, self._flags = old_pins, old_flags
+                    raise
+            finally:
+                os.close(directory)
 
     @staticmethod
     def digest(tool: dict) -> str:

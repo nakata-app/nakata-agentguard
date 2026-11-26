@@ -417,4 +417,4 @@ def test_serve_bundle_config(tmp_path, monkeypatch):
 def test_version_and_dependencies():
     data = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())
     assert data["project"]["dependencies"] == []
-    assert data["project"]["version"] == __version__ == "0.7.2"
+    assert data["project"]["version"] == __version__ == "0.7.3"

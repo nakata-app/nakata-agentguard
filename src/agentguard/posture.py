@@ -15,6 +15,7 @@ def verify_defense_posture(config, policy_bundle_path=None, mcp_pin_store_path=N
     checks.append({"check": "allow_destructive_db_ops", "status": "PASS" if config.allow_destructive_db_ops is False else "FAIL"})
     checks.append({"check": "allow_loopback_browser_targets", "status": "PASS" if config.allow_loopback_browser_targets is False else "FAIL"})
     checks.append({"check": "allow_public_listener_binds", "status": "PASS" if config.allow_public_listener_binds is False else "FAIL"})
+    checks.append({"check": "allow_untainted_screen_capture", "status": "PASS" if config.allow_untainted_screen_capture is False else "FAIL"})
     for name, path in (("policy_bundle", policy_bundle_path),
                        ("mcp_pin_store", mcp_pin_store_path if mcp_pin_store_path is not None else config.mcp_pins_path),
                        ("audit_chain", audit_log_path if audit_log_path is not None else config.audit_log_path)):

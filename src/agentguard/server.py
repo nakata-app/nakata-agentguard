@@ -115,6 +115,7 @@ if _FASTAPI_AVAILABLE:
         host_persistence_flags: list[dict[str, Any]] = []
         tunnel_listener_flags: list[dict[str, Any]] = []
         tls_drift_flags: list[dict[str, Any]] = []
+        desktop_privacy_gui_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -152,6 +153,7 @@ def _to_status(guard: AgentGuard) -> Any:
         host_persistence_flags=[asdict(f) for f in report.host_persistence_flags],
         tunnel_listener_flags=[asdict(f) for f in report.tunnel_listener_flags],
         tls_drift_flags=[asdict(f) for f in report.tls_drift_flags],
+        desktop_privacy_gui_flags=[asdict(f) for f in report.desktop_privacy_gui_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -172,7 +174,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.7.2",
+        version="0.7.3",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -404,6 +406,22 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             flags = _get_session(session).scan_tls_drift(body)
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid TLS drift envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/desktop-privacy/scan")
+    async def scan_desktop_privacy(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("desktop privacy input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_desktop_privacy(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid desktop privacy envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/v1/drift/audit")

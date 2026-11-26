@@ -81,10 +81,13 @@ def _validate_payload(payload):
     posture = payload["posture"]
     if not isinstance(posture, dict) or set(posture) != {"status", "checks"}:
         raise ValueError("invalid posture")
-    names = [*_CORE, "enable_untrusted_output_scan", "allow_destructive_db_ops", "allow_loopback_browser_targets", "allow_public_listener_binds", "policy_bundle", "mcp_pin_store", "audit_chain"]
+    names = [*_CORE, "enable_untrusted_output_scan", "allow_destructive_db_ops", "allow_loopback_browser_targets", "allow_public_listener_binds", "allow_untainted_screen_capture", "policy_bundle", "mcp_pin_store", "audit_chain"]
     checks = posture["checks"]
-    if isinstance(checks, list) and len(checks) < len(names):
-        names.remove("enable_tls_downgrade_drift_guard")
+    if isinstance(checks, list) and len(checks) <= len(names) - 2:
+        names.remove("enable_desktop_privacy_gui_guard")
+        names.remove("allow_untainted_screen_capture")
+        if len(checks) < len(names):
+            names.remove("enable_tls_downgrade_drift_guard")
     if isinstance(checks, list) and len(checks) in {len(names) - 2, len(names) - 3, len(names) - 4, len(names) - 5, len(names) - 7, len(names) - 9}:
         omitted = {"enable_tunnel_listener_guard", "allow_public_listener_binds"}
         if len(checks) <= len(names) - 3:
@@ -103,7 +106,7 @@ def _validate_payload(payload):
     for check, name in zip(checks, names):
         if not isinstance(check, dict) or set(check) != {"check", "status"} or check["check"] != name or check["status"] not in ("PASS", "FAIL", "NOT_SUPPLIED"):
             raise ValueError("invalid posture check")
-        if (name.startswith("enable_") or name in {"allow_destructive_db_ops", "allow_loopback_browser_targets", "allow_public_listener_binds"}) and check["status"] == "NOT_SUPPLIED":
+        if (name.startswith("enable_") or name in {"allow_destructive_db_ops", "allow_loopback_browser_targets", "allow_public_listener_binds", "allow_untainted_screen_capture"}) and check["status"] == "NOT_SUPPLIED":
             raise ValueError("missing switch")
     status = "FAILED" if any(c["status"] == "FAIL" for c in checks[-3:]) else (
         "DEGRADED" if any(c["status"] == "FAIL" for c in checks) else "HEALTHY")

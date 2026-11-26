@@ -397,6 +397,15 @@ class InspectorExtensionHwDeviceFlag:
 
 
 @dataclass
+class SpoolerMailRadioFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -443,6 +452,7 @@ class AgentReport:
     pam_linker_capability_privilege_flags: list[PamLinkerCapabilityPrivilegeFlag] = field(default_factory=list)
     netmount_kerberos_socket_flags: list[NetmountKerberosSocketFlag] = field(default_factory=list)
     inspector_extension_hw_device_flags: list[InspectorExtensionHwDeviceFlag] = field(default_factory=list)
+    spooler_mail_radio_flags: list[SpoolerMailRadioFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -505,6 +515,7 @@ class AgentReport:
             "pam_linker_capability_privilege_flags": [asdict(f) for f in self.pam_linker_capability_privilege_flags],
             "netmount_kerberos_socket_flags": [asdict(f) for f in self.netmount_kerberos_socket_flags],
             "inspector_extension_hw_device_flags": [asdict(f) for f in self.inspector_extension_hw_device_flags],
+            "spooler_mail_radio_flags": [asdict(f) for f in self.spooler_mail_radio_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

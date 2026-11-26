@@ -24,6 +24,7 @@ from agentguard.detectors.desktop_privacy_gui_guard import scan_desktop_privacy_
 from agentguard.detectors.dlp import DlpFinding, SecretDlpScanner
 from agentguard.detectors.eval_beacon_guard import scan_eval_and_beacon
 from agentguard.detectors.host_persistence_guard import scan_host_persistence_call
+from agentguard.detectors.imds_kubelet_lateral_guard import scan_imds_kubelet_lateral_call
 from agentguard.detectors.log_audit_tamper_guard import scan_log_audit_tamper_call
 from agentguard.detectors.mcp_firewall import McpFirewall, McpFlag
 from agentguard.detectors.mcp_protocol_guard import scan_mcp_protocol_message
@@ -53,6 +54,7 @@ from agentguard.models import (
     DebuggerPtraceEbpfFlag,
     DelegationFlag,
     DesktopPrivacyGuiFlag,
+    ImdsKubeletLateralFlag,
     LogAuditTamperFlag,
     LoopInfo,
     LoopType,
@@ -70,7 +72,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "0.8.1"
+__version__ = "0.8.2"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -108,9 +110,11 @@ __all__ = [
     "ArchiveSymlinkIpcFlag",
     "DebuggerPtraceEbpfFlag",
     "LogAuditTamperFlag",
+    "ImdsKubeletLateralFlag",
     "scan_archive_symlink_ipc_call",
     "scan_debugger_ptrace_ebpf_call",
     "scan_log_audit_tamper_call",
+    "scan_imds_kubelet_lateral_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",

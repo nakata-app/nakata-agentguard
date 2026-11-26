@@ -13,6 +13,7 @@ from agentguard.detectors import BudgetMonitor, DangerDetector, LoopDetector
 from agentguard.detectors.cloud_iac_guard import scan_cloud_iac_call
 from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
 from agentguard.detectors.dlp import SecretDlpScanner
+from agentguard.detectors.eval_beacon_guard import normalize_hosts, scan_eval_and_beacon
 from agentguard.detectors.mcp_firewall import McpFirewall
 from agentguard.detectors.mcp_protocol_guard import DEFAULT_SCHEMES, scan_mcp_protocol_message, validate_protocol_config
 from agentguard.detectors.memory_rag_guard import is_memory_write_tool, scan_memory_rag_call
@@ -104,11 +105,18 @@ class GuardConfig:
 
     enable_memory_rag_guard: bool = True
     enable_unicode_trojan_guard: bool = True
+    enable_eval_beacon_guard: bool = True
+    allowed_beacon_hosts: tuple[str, ...] = ()
+    allowed_webhook_hosts: tuple[str, ...] = ()
     enable_delegation_guard: bool = True
     max_delegation_depth: int = 4
     max_delegation_fanout: int = 8
 
     def __post_init__(self):
+        if type(self.enable_eval_beacon_guard) is not bool:
+            raise ValueError("invalid eval beacon enable flag")
+        self.allowed_beacon_hosts = normalize_hosts(self.allowed_beacon_hosts)
+        self.allowed_webhook_hosts = normalize_hosts(self.allowed_webhook_hosts)
         if type(self.enable_unicode_trojan_guard) is not bool:
             raise ValueError("invalid Unicode firewall enable flag")
         if type(self.enable_memory_rag_guard) is not bool:
@@ -161,13 +169,16 @@ class GuardConfig:
             kwargs["ssrf_allow_hosts"] = hosts
         for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard", "enable_session_correlator",
                     "enable_config_tamper_guard", "allow_control_plane_writes", "enable_cloud_iac_guard",
-                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard"):
+                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard"):
             if key in guard_section:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
                 kwargs[key] = guard_section[key]
         for key in ("enable_mcp_protocol_guard", "mcp_max_sampling_tokens", "mcp_allowed_resource_schemes",
                     "enable_delegation_guard", "max_delegation_depth", "max_delegation_fanout"):
+            if key in guard_section:
+                kwargs[key] = guard_section[key]
+        for key in ("allowed_beacon_hosts", "allowed_webhook_hosts"):
             if key in guard_section:
                 kwargs[key] = guard_section[key]
         if "cloud_iac_waived_rules" in guard_section:
@@ -336,6 +347,38 @@ class AgentGuard:
             return []
         return scan_unicode_and_terminal(tool, args, output)
 
+    def _scan_beacon(self, tool, args=None, output=None, *, session_tainted=False):
+        if not self.config.enable_eval_beacon_guard:
+            return []
+        return scan_eval_and_beacon(tool, args, output, session_tainted=session_tainted,
+                                    allowed_beacon_hosts=self.config.allowed_beacon_hosts,
+                                    allowed_webhook_hosts=self.config.allowed_webhook_hosts,
+                                    correlator=self._correlator if self.config.enable_session_correlator else None)
+
+    def scan_beacon(self, envelope):
+        """Offline preflight; no dispatch or fetch."""
+        if not isinstance(envelope, dict) or set(envelope) - {"tool", "tool_name", "args", "arguments", "output", "session_tainted"}:
+            raise ValueError("invalid beacon envelope")
+        tool = envelope.get("tool", envelope.get("tool_name"))
+        args = envelope.get("arguments", envelope.get("args", {}))
+        output = envelope.get("output")
+        tainted = envelope.get("session_tainted", False)
+        if (not isinstance(tool, str) or not tool or not isinstance(args, dict)
+                or type(tainted) is not bool or (output is not None and not isinstance(output, str))
+                or ("tool" in envelope and "tool_name" in envelope and envelope["tool"] != envelope["tool_name"])
+                or ("args" in envelope and "arguments" in envelope and envelope["args"] != envelope["arguments"])):
+            raise ValueError("invalid beacon envelope")
+        flags = self._scan_beacon(tool, args, output, session_tainted=tainted)
+        self._track_incident(bool(flags), flags)
+        if self._audit is not None:
+            counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count",
+                                    "config_tamper_count", "cloud_iac_count", "mcp_protocol_count",
+                                    "delegation_count", "memory_rag_count", "unicode_trojan_count"), 0)
+            counts["eval_beacon_count"] = len(flags)
+            self._audit.append("beacon-preflight", "halt" if flags else "continue",
+                               [asdict(f) for f in flags], summary_counts=counts)
+        return flags
+
     def _track_incident(self, blocked, flags):
         if blocked:
             from agentguard.incident_forensics import incident_counts
@@ -346,14 +389,17 @@ class AgentGuard:
     def scan_untrusted_output(self, output, *, tool="external"):
         flags = self._untrusted.scan(output) if self.config.enable_untrusted_output_scan else []
         unicode_flags = self._scan_unicode(tool, output=output)
+        beacon_flags = self._scan_beacon(tool, output=output)
         flags.extend(unicode_flags)
-        self._track_incident(bool(unicode_flags), flags)
-        if self._audit is not None and unicode_flags:
+        flags.extend(beacon_flags)
+        self._track_incident(bool(unicode_flags or beacon_flags), flags)
+        if self._audit is not None and (unicode_flags or beacon_flags):
             counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count",
                                     "config_tamper_count", "cloud_iac_count", "mcp_protocol_count",
                                     "delegation_count", "memory_rag_count"), 0)
             counts["unicode_trojan_count"] = len(unicode_flags)
-            self._audit.append("untrusted-output-preflight", "halt", [asdict(f) for f in unicode_flags],
+            counts["eval_beacon_count"] = len(beacon_flags)
+            self._audit.append("untrusted-output-preflight", "halt", [asdict(f) for f in [*unicode_flags, *beacon_flags]],
                                summary_counts=counts)
         if self.config.enable_session_correlator:
             self._correlator.ingest(tool, {}, output, untrusted=True,
@@ -362,7 +408,7 @@ class AgentGuard:
 
     def scan_mcp_protocol(self, method, payload=None):
         """Inspect a non-tool protocol message before forwarding it."""
-        if not self.config.enable_mcp_protocol_guard and not self.config.enable_unicode_trojan_guard:
+        if not (self.config.enable_mcp_protocol_guard or self.config.enable_unicode_trojan_guard or self.config.enable_eval_beacon_guard):
             return []
         flags = scan_mcp_protocol_message(
             method, payload, max_sampling_tokens=self.config.mcp_max_sampling_tokens,
@@ -370,12 +416,15 @@ class AgentGuard:
             workspace_root=self.config.workspace_root, allowed_paths=self.config.allowed_paths,
         ) if self.config.enable_mcp_protocol_guard else []
         unicode_flags = self._scan_unicode("mcp", {"method": method, "payload": payload})
+        beacon_flags = self._scan_beacon("mcp", {"method": method, "payload": payload}, output=payload)
         flags.extend(unicode_flags)
+        flags.extend(beacon_flags)
         self._track_incident(bool(flags), flags)
         if self._audit is not None:
             counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count",
                                     "config_tamper_count", "cloud_iac_count"), 0)
-            counts["mcp_protocol_count"] = len(flags) - len(unicode_flags)
+            counts["mcp_protocol_count"] = len(flags) - len(unicode_flags) - len(beacon_flags)
+            counts["eval_beacon_count"] = len(beacon_flags)
             for name in ("mcp_protocol_count", "delegation_count", "memory_rag_count"):
                 counts.setdefault(name, 0)
             counts["unicode_trojan_count"] = len(unicode_flags)
@@ -462,7 +511,8 @@ class AgentGuard:
         delegation_flags = self._scan_delegation(tool_name, arguments)
         memory_flags = self._scan_memory(tool_name, arguments)
         unicode_flags = self._scan_unicode(tool_name, arguments)
-        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags, *unicode_flags]
+        beacon_flags = self._scan_beacon(tool_name, arguments)
+        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags, *unicode_flags, *beacon_flags]
         if self.config.enable_mcp_firewall:
             flags.extend(self._mcp.flags_for(tool_name))
         if self.config.enable_ssrf_guard:
@@ -476,7 +526,7 @@ class AgentGuard:
                                {"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags), "correlation_count": len(correlation_flags),
                                 "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "findings": [asdict(f) for f in flags]},
                                summary_counts={"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags),
-                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags), "memory_rag_count": len(memory_flags), "unicode_trojan_count": len(unicode_flags)})
+                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags), "memory_rag_count": len(memory_flags), "unicode_trojan_count": len(unicode_flags), "eval_beacon_count": len(beacon_flags)})
         return flags
 
     def scan_session_trace(self, trace):
@@ -501,7 +551,7 @@ class AgentGuard:
         for tool, args, output, untrusted in validated:
             flags.extend(self.scan_mcp_call(tool, args))
             report = self.record(tool, args, output=output, untrusted_output=untrusted)
-            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags] if f not in flags)
+            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags, *report.eval_beacon_flags] if f not in flags)
         return flags
 
     def redact_text(self, text: str):
@@ -553,6 +603,7 @@ class AgentGuard:
                      "delegation": [asdict(f) for f in report.delegation_flags],
                      "memory_rag": [asdict(f) for f in report.memory_rag_flags],
                      "unicode_trojan": [asdict(f) for f in report.unicode_trojan_flags],
+                     "eval_beacon": [asdict(f) for f in report.eval_beacon_flags],
                      "config_tamper_count": len(report.config_tamper_flags),
                      "config_tamper": [asdict(f) for f in report.config_tamper_flags],
                      "danger": [d.category.value for d in report.dangers],
@@ -563,7 +614,7 @@ class AgentGuard:
                                     "correlation_count": len(report.correlation_flags),
                                     "config_tamper_count": len(report.config_tamper_flags),
                                     "cloud_iac_count": len(report.cloud_iac_flags), "mcp_protocol_count": 0,
-                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags)},
+                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags), "eval_beacon_count": len(report.eval_beacon_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
@@ -715,6 +766,13 @@ class AgentGuard:
                 cleaned = strip_dangerous_terminal_escapes(latest.output)
                 if cleaned != latest.output:
                     redacted_output = self._dlp.redact(cleaned)[0]
+        beacon_flags = self._scan_beacon(latest.tool, latest.args, latest.output)
+        if beacon_flags:
+            action = Action.HALT
+            reasons.append("eval or beacon boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:BEACON]", matched_pattern="[REDACTED]") for d in dangers]
+            if latest.output is not None:
+                redacted_output = "[REDACTED:BEACON]"
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -756,6 +814,7 @@ class AgentGuard:
             delegation_flags=delegation_flags,
             memory_rag_flags=memory_rag_flags,
             unicode_trojan_flags=unicode_flags,
+            eval_beacon_flags=beacon_flags,
             redacted_output=redacted_output,
         )
 
@@ -774,7 +833,7 @@ class AgentGuard:
                 allowlist_match=None,
             )
         if self._last_report is not None:
-            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or is_memory_write_tool(self._calls[-1].tool):
+            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or self._last_report.eval_beacon_flags or is_memory_write_tool(self._calls[-1].tool):
                 return self._last_report
         return self._evaluate(self._calls[-1], correlation_index=self._last_correlation_index)
 

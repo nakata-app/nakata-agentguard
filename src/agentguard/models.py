@@ -216,6 +216,15 @@ class UnicodeTrojanFlag:
     fingerprint: str
 
 
+@dataclass(frozen=True)
+class EvalBeaconFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
 @dataclass
 class AgentReport:
     action: Action
@@ -241,6 +250,7 @@ class AgentReport:
     delegation_flags: list[DelegationFlag] = field(default_factory=list)
     memory_rag_flags: list[MemoryRagFlag] = field(default_factory=list)
     unicode_trojan_flags: list[UnicodeTrojanFlag] = field(default_factory=list)
+    eval_beacon_flags: list[EvalBeaconFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -283,6 +293,7 @@ class AgentReport:
             "delegation_flags": [asdict(f) for f in self.delegation_flags],
             "memory_rag_flags": [asdict(f) for f in self.memory_rag_flags],
             "unicode_trojan_flags": [asdict(f) for f in self.unicode_trojan_flags],
+            "eval_beacon_flags": [asdict(f) for f in self.eval_beacon_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

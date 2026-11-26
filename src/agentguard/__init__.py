@@ -16,6 +16,7 @@ from agentguard.audit_chain import TamperEvidentAuditChain, verify_audit_chain
 from agentguard.detectors.cloud_iac_guard import scan_cloud_iac_call
 from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
 from agentguard.detectors.dlp import DlpFinding, SecretDlpScanner
+from agentguard.detectors.eval_beacon_guard import scan_eval_and_beacon
 from agentguard.detectors.mcp_firewall import McpFirewall, McpFlag
 from agentguard.detectors.mcp_protocol_guard import scan_mcp_protocol_message
 from agentguard.detectors.memory_rag_guard import scan_memory_rag_call
@@ -52,7 +53,7 @@ from agentguard.policy_bundle import export_policy_bundle, load_verified_policy_
 from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 
-__version__ = "0.6.1"
+__version__ = "0.6.2"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -77,6 +78,7 @@ __all__ = [
     "scan_memory_rag_call",
     "UnicodeTrojanFlag",
     "scan_unicode_and_terminal",
+    "scan_eval_and_beacon",
     "strip_dangerous_terminal_escapes",
     "export_forensic_bundle",
     "verify_forensic_bundle",

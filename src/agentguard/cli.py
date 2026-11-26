@@ -576,6 +576,30 @@ def cmd_scan_memory(args):
         sys.exit(2)
 
 
+def cmd_scan_beacon(args):
+    from dataclasses import asdict
+
+    from agentguard.guard import AgentGuard, GuardConfig
+    from agentguard.policy_bundle import _unique
+    from agentguard.sarif import export_sarif
+
+    try:
+        with open(args.file, encoding="utf-8") as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError("beacon input size limit")
+        flags = AgentGuard(_policy_config(args) or GuardConfig()).scan_beacon(
+            json.loads(raw, object_pairs_hook=_unique))
+    except (OSError, ValueError, TypeError, RecursionError):
+        print(json.dumps(export_sarif([], error=True) if args.format == "sarif"
+                         else {"ok": False, "error": "invalid beacon envelope"}))
+        sys.exit(2)
+    print(json.dumps(export_sarif(flags) if args.format == "sarif"
+                     else {"ok": not flags, "flags": [asdict(f) for f in flags]}, sort_keys=True))
+    if flags:
+        sys.exit(2)
+
+
 def cmd_doctor(args):
     from agentguard.guard import GuardConfig
     from agentguard.posture import verify_defense_posture
@@ -728,6 +752,9 @@ def main() -> None:
     p_memory = sub.add_parser("scan-memory", help="scan a durable memory write offline")
     p_memory.add_argument("file")
     p_memory.add_argument("--format", choices=("json", "sarif"), default="json")
+    p_beacon = sub.add_parser("scan-beacon", help="scan eval and beacon boundaries offline")
+    p_beacon.add_argument("file")
+    p_beacon.add_argument("--format", choices=("json", "sarif"), default="json")
     p_doctor = sub.add_parser("doctor", help="verify defense posture offline")
     p_doctor.add_argument("--rules-file")
     p_doctor.add_argument("--pins-path", "--mcp-pin-store-path", dest="pins_path")
@@ -750,7 +777,7 @@ def main() -> None:
     p_export.add_argument("--output", required=True)
     p_export.add_argument("--rules-file")
     p_export.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
-    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_doctor):
+    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_doctor):
         p.add_argument("--policy-bundle")
         p.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
         p.add_argument("--policy-sha256")
@@ -769,6 +796,7 @@ def main() -> None:
         "scan-mcp-protocol": cmd_scan_mcp_protocol,
         "scan-delegation": cmd_scan_delegation,
         "scan-memory": cmd_scan_memory,
+        "scan-beacon": cmd_scan_beacon,
         "doctor": cmd_doctor,
         "verify-audit": cmd_verify_audit,
         "export-policy": cmd_export_policy,

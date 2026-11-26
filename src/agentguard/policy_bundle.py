@@ -16,7 +16,7 @@ from agentguard.guard import GuardConfig
 _MAX = 1024 * 1024
 _CORE = ("enable_mcp_firewall", "enable_dlp", "enable_ssrf_guard", "enable_tool_arg_firewall",
          "enable_supply_chain_guard", "enable_session_correlator", "enable_config_tamper_guard",
-         "enable_cloud_iac_guard", "enable_mcp_protocol_guard", "enable_delegation_guard", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "enable_browser_cdp_guard", "enable_crypto_signing_iam_guard", "enable_container_runtime_guard", "enable_host_persistence_guard", "enable_tunnel_listener_guard", "enable_tls_downgrade_drift_guard", "enable_desktop_privacy_gui_guard", "enable_archive_symlink_ipc_guard", "enable_debugger_ptrace_ebpf_guard", "enable_log_audit_tamper_guard", "enable_imds_kubelet_lateral_guard")
+         "enable_cloud_iac_guard", "enable_mcp_protocol_guard", "enable_delegation_guard", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "enable_browser_cdp_guard", "enable_crypto_signing_iam_guard", "enable_container_runtime_guard", "enable_host_persistence_guard", "enable_tunnel_listener_guard", "enable_tls_downgrade_drift_guard", "enable_desktop_privacy_gui_guard", "enable_archive_symlink_ipc_guard", "enable_debugger_ptrace_ebpf_guard", "enable_log_audit_tamper_guard", "enable_imds_kubelet_lateral_guard", "enable_git_vcs_credential_hook_guard")
 
 
 def _canonical(value):
@@ -113,6 +113,8 @@ def _decode_config(data, refuse):
         raise ValueError("invalid correlation window")
     if refuse is not False and any(data[name] is not True for name in _CORE):
         raise ValueError("weakened core firewall defaults")
+    if refuse is not False and data["allow_untainted_git_force_push"]:
+        raise ValueError("weakened Git force push defaults")
     if refuse is not False and data["allow_untainted_screen_capture"]:
         raise ValueError("weakened desktop capture defaults")
     if refuse is not False and data["allow_public_listener_binds"]:
@@ -191,6 +193,8 @@ def load_verified_policy_bundle(path_or_dict, *, hmac_key=None, expected_sha256=
                 hmac.new(key, payload, hashlib.sha256).hexdigest(), signature):
             raise ValueError("policy HMAC mismatch")
     config = bundle["config"]
+    if isinstance(config, dict) and not {"enable_git_vcs_credential_hook_guard", "allow_untainted_git_force_push"} & set(config):
+        config = {**config, "enable_git_vcs_credential_hook_guard": True, "allow_untainted_git_force_push": False}
     if isinstance(config, dict) and "enable_imds_kubelet_lateral_guard" not in config:
         config = {**config, "enable_imds_kubelet_lateral_guard": True}
     if isinstance(config, dict) and "enable_archive_symlink_ipc_guard" not in config:

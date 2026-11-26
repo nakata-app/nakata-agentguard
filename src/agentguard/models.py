@@ -334,6 +334,15 @@ class ImdsKubeletLateralFlag:
 
 
 @dataclass
+class GitVcsCredentialHookFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -373,6 +382,7 @@ class AgentReport:
     debugger_ptrace_ebpf_flags: list[DebuggerPtraceEbpfFlag] = field(default_factory=list)
     log_audit_tamper_flags: list[LogAuditTamperFlag] = field(default_factory=list)
     imds_kubelet_lateral_flags: list[ImdsKubeletLateralFlag] = field(default_factory=list)
+    git_vcs_credential_hook_flags: list[GitVcsCredentialHookFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -428,6 +438,7 @@ class AgentReport:
             "debugger_ptrace_ebpf_flags": [asdict(f) for f in self.debugger_ptrace_ebpf_flags],
             "log_audit_tamper_flags": [asdict(f) for f in self.log_audit_tamper_flags],
             "imds_kubelet_lateral_flags": [asdict(f) for f in self.imds_kubelet_lateral_flags],
+            "git_vcs_credential_hook_flags": [asdict(f) for f in self.git_vcs_credential_hook_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

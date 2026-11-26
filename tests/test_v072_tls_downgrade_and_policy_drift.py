@@ -100,7 +100,7 @@ def test_env_maps(key, value, rule):
 def test_receipt_and_integrity(tmp_path):
     cfg = GuardConfig()
     report = audit_policy_drift(cfg)
-    assert report["status"] == "PASS" and report["findings"] == [] and report["core_switch_count"] == 26
+    assert report["status"] == "PASS" and report["findings"] == [] and report["core_switch_count"] == 27
     path = tmp_path / "receipt.json"
     receipt = sign_policy_drift_receipt(report, hmac_key=b"synthetic-key", output_path=path)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
@@ -123,7 +123,7 @@ def test_policy_and_posture():
     assert audit_policy_drift(cfg, policy_bundle=bundle, policy_hmac_key="dummy-key")["status"] == "PASS"
     assert "policy_bundle:invalid" in audit_policy_drift(cfg, policy_bundle=bundle)["findings"]
     assert "policy_bundle:mismatch" in audit_policy_drift(GuardConfig(token_limit=100), policy_bundle=bundle, policy_hmac_key="dummy-key")["findings"]
-    assert sum(c["check"].startswith("enable_") for c in verify_defense_posture(cfg)["checks"]) == 26
+    assert sum(c["check"].startswith("enable_") for c in verify_defense_posture(cfg)["checks"]) == 27
 
 
 def test_guard_sarif_and_cli(tmp_path):

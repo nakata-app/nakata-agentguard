@@ -185,6 +185,10 @@ def cmd_check(args: argparse.Namespace) -> None:
     if scan_imds_kubelet_lateral_call(tool, parsed_args):
         print("[agentguard] HALT: IMDS lateral movement boundary", file=sys.stderr)
         sys.exit(2)
+    from agentguard.detectors.git_vcs_credential_hook_guard import scan_git_vcs_credential_hook_call
+    if scan_git_vcs_credential_hook_call(tool, parsed_args):
+        print("[agentguard] HALT: Git VCS boundary", file=sys.stderr)
+        sys.exit(2)
 
     from agentguard.detectors.desktop_privacy_gui_guard import scan_desktop_privacy_gui_call
     if scan_desktop_privacy_gui_call(tool, parsed_args):
@@ -948,6 +952,30 @@ def cmd_scan_imds_lateral(args):
         sys.exit(2)
 
 
+def cmd_scan_git_vcs(args):
+    from dataclasses import asdict
+
+    from agentguard.guard import AgentGuard, GuardConfig
+    from agentguard.policy_bundle import _unique
+    from agentguard.sarif import export_sarif
+
+    try:
+        with open(args.file, encoding="utf-8") as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError("Git VCS input size limit")
+        flags = AgentGuard(_policy_config(args) or GuardConfig()).scan_git_vcs(
+            json.loads(raw, object_pairs_hook=_unique))
+    except (OSError, ValueError, TypeError, RecursionError):
+        print(json.dumps(export_sarif([], error=True) if args.format == "sarif"
+                         else {"ok": False, "error": "invalid Git VCS envelope"}))
+        sys.exit(2)
+    print(json.dumps(export_sarif(flags) if args.format == "sarif"
+                     else {"ok": not flags, "flags": [asdict(f) for f in flags]}, sort_keys=True))
+    if flags:
+        sys.exit(2)
+
+
 def cmd_audit_drift(args):
     from agentguard.guard import GuardConfig
     from agentguard.policy_bundle import _unique
@@ -1171,8 +1199,11 @@ def main() -> None:
     p_log_tamper.add_argument("file")
     p_log_tamper.add_argument("--format", choices=("json", "sarif"), default="json")
     p_imds_lateral = sub.add_parser("scan-imds-lateral", help="scan IMDS lateral movement boundaries offline")
+    p_git_vcs = sub.add_parser("scan-git-vcs", help="scan Git VCS boundaries offline")
     p_imds_lateral.add_argument("file")
+    p_git_vcs.add_argument("file")
     p_imds_lateral.add_argument("--format", choices=("json", "sarif"), default="json")
+    p_git_vcs.add_argument("--format", choices=("json", "sarif"), default="json")
     p_tls = sub.add_parser("scan-tls-drift", help="scan TLS and policy downgrade offline")
     p_tls.add_argument("file")
     p_tls.add_argument("--format", choices=("json", "sarif"), default="json")
@@ -1221,7 +1252,7 @@ def main() -> None:
     p_export.add_argument("--output", required=True)
     p_export.add_argument("--rules-file")
     p_export.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
-    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_browser, p_crypto, p_container, p_persistence, p_tunnel, p_tls, p_desktop, p_archive, p_debugger, p_log_tamper, p_imds_lateral, p_doctor):
+    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_browser, p_crypto, p_container, p_persistence, p_tunnel, p_tls, p_desktop, p_archive, p_debugger, p_log_tamper, p_imds_lateral, p_git_vcs, p_doctor):
         p.add_argument("--policy-bundle")
         p.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
         p.add_argument("--policy-sha256")
@@ -1253,6 +1284,7 @@ def main() -> None:
         "scan-debugger-kernel": cmd_scan_debugger_kernel,
         "scan-log-tamper": cmd_scan_log_tamper,
         "scan-imds-lateral": cmd_scan_imds_lateral,
+        "scan-git-vcs": cmd_scan_git_vcs,
         "audit-drift": cmd_audit_drift,
         "export-integrity": cmd_integrity,
         "verify-integrity": cmd_integrity,

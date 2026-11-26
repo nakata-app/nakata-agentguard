@@ -41,7 +41,7 @@ def audit_policy_drift(config, environment=None, policy_bundle=None, *, policy_h
         if getattr(config, name, None) is not True:
             findings.add("disabled:" + name)
     for name in ("allow_loopback_browser_targets", "allow_public_listener_binds", "allow_destructive_cloud_ops",
-                 "allow_destructive_db_ops", "allow_control_plane_writes", "allow_shell_operators", "allow_untainted_screen_capture"):
+                 "allow_destructive_db_ops", "allow_control_plane_writes", "allow_shell_operators", "allow_untainted_screen_capture", "allow_untainted_git_force_push"):
         if getattr(config, name, None) is not False:
             findings.add("enabled:" + name)
     for name in ("ssrf_allow_hosts", "allowed_ssrf_hosts", "allowed_registries", "allowed_beacon_hosts",

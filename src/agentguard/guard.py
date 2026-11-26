@@ -20,6 +20,7 @@ from agentguard.detectors.debugger_ptrace_ebpf_guard import enables_core_dump, s
 from agentguard.detectors.desktop_privacy_gui_guard import scan_desktop_privacy_gui_call
 from agentguard.detectors.dlp import SecretDlpScanner
 from agentguard.detectors.eval_beacon_guard import normalize_hosts, scan_eval_and_beacon
+from agentguard.detectors.git_vcs_credential_hook_guard import scan_git_vcs_credential_hook_call
 from agentguard.detectors.host_persistence_guard import scan_host_persistence_call
 from agentguard.detectors.imds_kubelet_lateral_guard import scan_imds_kubelet_lateral_call
 from agentguard.detectors.log_audit_tamper_guard import scan_log_audit_tamper_call
@@ -128,6 +129,8 @@ class GuardConfig:
     enable_debugger_ptrace_ebpf_guard: bool = True
     enable_log_audit_tamper_guard: bool = True
     enable_imds_kubelet_lateral_guard: bool = True
+    enable_git_vcs_credential_hook_guard: bool = True
+    allow_untainted_git_force_push: bool = False
     allow_untainted_screen_capture: bool = False
     allow_public_listener_binds: bool = False
     allow_loopback_browser_targets: bool = False
@@ -141,6 +144,8 @@ class GuardConfig:
     max_delegation_fanout: int = 8
 
     def __post_init__(self):
+        if type(self.enable_git_vcs_credential_hook_guard) is not bool or type(self.allow_untainted_git_force_push) is not bool:
+            raise ValueError("invalid Git VCS configuration")
         if type(self.enable_archive_symlink_ipc_guard) is not bool:
             raise ValueError("invalid archive IPC configuration")
         if type(self.enable_imds_kubelet_lateral_guard) is not bool:
@@ -221,7 +226,7 @@ class GuardConfig:
             kwargs["ssrf_allow_hosts"] = hosts
         for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard", "enable_session_correlator",
                     "enable_config_tamper_guard", "allow_control_plane_writes", "enable_cloud_iac_guard",
-                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "allow_destructive_db_ops", "enable_browser_cdp_guard", "allow_loopback_browser_targets", "enable_crypto_signing_iam_guard", "enable_container_runtime_guard", "enable_host_persistence_guard", "enable_tunnel_listener_guard", "enable_tls_downgrade_drift_guard", "allow_public_listener_binds", "enable_desktop_privacy_gui_guard", "enable_archive_symlink_ipc_guard", "enable_debugger_ptrace_ebpf_guard", "enable_log_audit_tamper_guard", "enable_imds_kubelet_lateral_guard", "allow_untainted_screen_capture"):
+                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "allow_destructive_db_ops", "enable_browser_cdp_guard", "allow_loopback_browser_targets", "enable_crypto_signing_iam_guard", "enable_container_runtime_guard", "enable_host_persistence_guard", "enable_tunnel_listener_guard", "enable_tls_downgrade_drift_guard", "allow_public_listener_binds", "enable_desktop_privacy_gui_guard", "enable_archive_symlink_ipc_guard", "enable_debugger_ptrace_ebpf_guard", "enable_log_audit_tamper_guard", "enable_imds_kubelet_lateral_guard", "enable_git_vcs_credential_hook_guard", "allow_untainted_git_force_push", "allow_untainted_screen_capture"):
             if key in guard_section:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
@@ -894,6 +899,42 @@ class AgentGuard:
                                [asdict(f) for f in flags], summary_counts=counts)
         return flags
 
+    def _scan_git_vcs(self, tool, args, *, session_tainted=False):
+        if not self.config.enable_git_vcs_credential_hook_guard:
+            return []
+        return scan_git_vcs_credential_hook_call(tool, args, session_tainted=session_tainted or self._sql_session_tainted or self._correlator.has_untrusted_taint(), allow_untainted_git_force_push=self.config.allow_untainted_git_force_push)
+
+    def scan_git_vcs(self, envelope):
+        if not isinstance(envelope, dict) or set(envelope) - {"tool", "tool_name", "args", "arguments", "session_tainted"}:
+            raise ValueError("invalid Git VCS envelope")
+        tool = envelope.get("tool", envelope.get("tool_name"))
+        args = envelope.get("arguments", envelope.get("args", {}))
+        tainted = envelope.get("session_tainted", False)
+        if (not isinstance(tool, str) or not tool or not isinstance(args, dict) or type(tainted) is not bool
+                or ("tool" in envelope and "tool_name" in envelope and envelope["tool"] != envelope["tool_name"])
+                or ("args" in envelope and "arguments" in envelope and envelope["args"] != envelope["arguments"])):
+            raise ValueError("invalid Git VCS envelope")
+        flags = self._scan_git_vcs(tool, args, session_tainted=tainted)
+        self._track_incident(bool(flags), flags)
+        if self._audit is not None:
+            counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count", "config_tamper_count",
+                                    "cloud_iac_count", "mcp_protocol_count", "delegation_count", "memory_rag_count",
+                                    "unicode_trojan_count", "eval_beacon_count", "sql_db_count", "browser_cdp_count"), 0)
+            counts["crypto_iam_count"] = 0
+            counts["container_runtime_count"] = 0
+            counts["host_persistence_count"] = 0
+            counts["tunnel_listener_count"] = 0
+            counts["tls_drift_count"] = 0
+            counts["desktop_privacy_gui_count"] = 0
+            counts["archive_symlink_ipc_count"] = 0
+            counts["debugger_ptrace_ebpf_count"] = 0
+            counts["log_audit_tamper_count"] = 0
+            counts["imds_kubelet_lateral_count"] = 0
+            counts["git_vcs_credential_hook_count"] = len(flags)
+            self._audit.append("git-vcs-preflight", "halt" if flags else "continue",
+                               [asdict(f) for f in flags], summary_counts=counts)
+        return flags
+
     def _scan_tls_drift(self, tool, args):
         if not self.config.enable_tls_downgrade_drift_guard:
             return []
@@ -943,7 +984,8 @@ class AgentGuard:
         debugger_flags = self._scan_debugger_kernel(tool_name, arguments, session_tainted=session_tainted)
         log_flags = self._scan_log_tamper(tool_name, arguments, session_tainted=session_tainted)
         imds_flags = self._scan_imds_lateral(tool_name, arguments, session_tainted=session_tainted)
-        flags = [*imds_flags, *log_flags, *debugger_flags, *archive_flags, *desktop_flags, *tls_flags, *tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags, *unicode_flags, *beacon_flags, *sql_flags, *browser_flags, *crypto_flags, *container_flags, *persistence_flags, *tunnel_flags]
+        git_flags = self._scan_git_vcs(tool_name, arguments, session_tainted=session_tainted)
+        flags = [*git_flags, *imds_flags, *log_flags, *debugger_flags, *archive_flags, *desktop_flags, *tls_flags, *tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags, *unicode_flags, *beacon_flags, *sql_flags, *browser_flags, *crypto_flags, *container_flags, *persistence_flags, *tunnel_flags]
         if self.config.enable_mcp_firewall:
             flags.extend(self._mcp.flags_for(tool_name))
         if self.config.enable_ssrf_guard:
@@ -957,7 +999,7 @@ class AgentGuard:
                                {"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags), "correlation_count": len(correlation_flags),
                                 "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "findings": [asdict(f) for f in flags]},
                                summary_counts={"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags),
-                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags), "memory_rag_count": len(memory_flags), "unicode_trojan_count": len(unicode_flags), "eval_beacon_count": len(beacon_flags), "sql_db_count": len(sql_flags), "browser_cdp_count": len(browser_flags), "crypto_iam_count": len(crypto_flags), "container_runtime_count": len(container_flags), "host_persistence_count": len(persistence_flags), "tunnel_listener_count": len(tunnel_flags), "tls_drift_count": len(tls_flags), "desktop_privacy_gui_count": len(desktop_flags), "archive_symlink_ipc_count": len(archive_flags), "debugger_ptrace_ebpf_count": len(debugger_flags), "log_audit_tamper_count": len(log_flags), "imds_kubelet_lateral_count": len(imds_flags)})
+                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags), "memory_rag_count": len(memory_flags), "unicode_trojan_count": len(unicode_flags), "eval_beacon_count": len(beacon_flags), "sql_db_count": len(sql_flags), "browser_cdp_count": len(browser_flags), "crypto_iam_count": len(crypto_flags), "container_runtime_count": len(container_flags), "host_persistence_count": len(persistence_flags), "tunnel_listener_count": len(tunnel_flags), "tls_drift_count": len(tls_flags), "desktop_privacy_gui_count": len(desktop_flags), "archive_symlink_ipc_count": len(archive_flags), "debugger_ptrace_ebpf_count": len(debugger_flags), "log_audit_tamper_count": len(log_flags), "imds_kubelet_lateral_count": len(imds_flags), "git_vcs_credential_hook_count": len(git_flags)})
         return flags
 
     def scan_session_trace(self, trace):
@@ -982,7 +1024,7 @@ class AgentGuard:
         for tool, args, output, untrusted in validated:
             flags.extend(self.scan_mcp_call(tool, args))
             report = self.record(tool, args, output=output, untrusted_output=untrusted)
-            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags, *report.eval_beacon_flags, *report.sql_db_flags, *report.browser_cdp_flags, *report.crypto_iam_flags, *report.container_runtime_flags, *report.host_persistence_flags, *report.tunnel_listener_flags, *report.tls_drift_flags, *report.desktop_privacy_gui_flags, *report.archive_symlink_ipc_flags, *report.debugger_ptrace_ebpf_flags, *report.log_audit_tamper_flags, *report.imds_kubelet_lateral_flags] if f not in flags)
+            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags, *report.eval_beacon_flags, *report.sql_db_flags, *report.browser_cdp_flags, *report.crypto_iam_flags, *report.container_runtime_flags, *report.host_persistence_flags, *report.tunnel_listener_flags, *report.tls_drift_flags, *report.desktop_privacy_gui_flags, *report.archive_symlink_ipc_flags, *report.debugger_ptrace_ebpf_flags, *report.log_audit_tamper_flags, *report.imds_kubelet_lateral_flags, *report.git_vcs_credential_hook_flags] if f not in flags)
         return flags
 
     def redact_text(self, text: str):
@@ -1048,6 +1090,7 @@ class AgentGuard:
                      "debugger_ptrace_ebpf": [asdict(f) for f in report.debugger_ptrace_ebpf_flags],
                      "log_audit_tamper": [asdict(f) for f in report.log_audit_tamper_flags],
                      "imds_kubelet_lateral": [asdict(f) for f in report.imds_kubelet_lateral_flags],
+                     "git_vcs_credential_hook": [asdict(f) for f in report.git_vcs_credential_hook_flags],
                      "config_tamper_count": len(report.config_tamper_flags),
                      "config_tamper": [asdict(f) for f in report.config_tamper_flags],
                      "danger": [d.category.value for d in report.dangers],
@@ -1058,7 +1101,7 @@ class AgentGuard:
                                     "correlation_count": len(report.correlation_flags),
                                     "config_tamper_count": len(report.config_tamper_flags),
                                     "cloud_iac_count": len(report.cloud_iac_flags), "mcp_protocol_count": 0,
-                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags), "eval_beacon_count": len(report.eval_beacon_flags), "sql_db_count": len(report.sql_db_flags), "browser_cdp_count": len(report.browser_cdp_flags), "crypto_iam_count": len(report.crypto_iam_flags), "container_runtime_count": len(report.container_runtime_flags), "host_persistence_count": len(report.host_persistence_flags), "tunnel_listener_count": len(report.tunnel_listener_flags), "tls_drift_count": len(report.tls_drift_flags), "desktop_privacy_gui_count": len(report.desktop_privacy_gui_flags), "archive_symlink_ipc_count": len(report.archive_symlink_ipc_flags), "debugger_ptrace_ebpf_count": len(report.debugger_ptrace_ebpf_flags), "log_audit_tamper_count": len(report.log_audit_tamper_flags), "imds_kubelet_lateral_count": len(report.imds_kubelet_lateral_flags)},
+                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags), "eval_beacon_count": len(report.eval_beacon_flags), "sql_db_count": len(report.sql_db_flags), "browser_cdp_count": len(report.browser_cdp_flags), "crypto_iam_count": len(report.crypto_iam_flags), "container_runtime_count": len(report.container_runtime_flags), "host_persistence_count": len(report.host_persistence_flags), "tunnel_listener_count": len(report.tunnel_listener_flags), "tls_drift_count": len(report.tls_drift_flags), "desktop_privacy_gui_count": len(report.desktop_privacy_gui_flags), "archive_symlink_ipc_count": len(report.archive_symlink_ipc_flags), "debugger_ptrace_ebpf_count": len(report.debugger_ptrace_ebpf_flags), "log_audit_tamper_count": len(report.log_audit_tamper_flags), "imds_kubelet_lateral_count": len(report.imds_kubelet_lateral_flags), "git_vcs_credential_hook_count": len(report.git_vcs_credential_hook_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
@@ -1297,6 +1340,13 @@ class AgentGuard:
             dangers = [replace(d, args_snippet="[REDACTED:IMDS_LATERAL]", matched_pattern="[REDACTED]") for d in dangers]
             if latest.output is not None:
                 redacted_output = "[REDACTED:IMDS_LATERAL]"
+        git_flags = self._scan_git_vcs(latest.tool, latest.args)
+        if git_flags:
+            action = Action.HALT
+            reasons.append("Git VCS boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:GIT_VCS]", matched_pattern="[REDACTED]") for d in dangers]
+            if latest.output is not None:
+                redacted_output = "[REDACTED:GIT_VCS]"
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -1351,6 +1401,7 @@ class AgentGuard:
             debugger_ptrace_ebpf_flags=debugger_flags,
             log_audit_tamper_flags=log_flags,
             imds_kubelet_lateral_flags=imds_flags,
+            git_vcs_credential_hook_flags=git_flags,
             redacted_output=redacted_output,
         )
 
@@ -1369,7 +1420,7 @@ class AgentGuard:
                 allowlist_match=None,
             )
         if self._last_report is not None:
-            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or self._last_report.eval_beacon_flags or self._last_report.sql_db_flags or self._last_report.browser_cdp_flags or self._last_report.crypto_iam_flags or self._last_report.container_runtime_flags or self._last_report.host_persistence_flags or self._last_report.tunnel_listener_flags or self._last_report.tls_drift_flags or self._last_report.desktop_privacy_gui_flags or self._last_report.archive_symlink_ipc_flags or self._last_report.debugger_ptrace_ebpf_flags or self._last_report.log_audit_tamper_flags or self._last_report.imds_kubelet_lateral_flags or is_memory_write_tool(self._calls[-1].tool):
+            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or self._last_report.eval_beacon_flags or self._last_report.sql_db_flags or self._last_report.browser_cdp_flags or self._last_report.crypto_iam_flags or self._last_report.container_runtime_flags or self._last_report.host_persistence_flags or self._last_report.tunnel_listener_flags or self._last_report.tls_drift_flags or self._last_report.desktop_privacy_gui_flags or self._last_report.archive_symlink_ipc_flags or self._last_report.debugger_ptrace_ebpf_flags or self._last_report.log_audit_tamper_flags or self._last_report.imds_kubelet_lateral_flags or self._last_report.git_vcs_credential_hook_flags or is_memory_write_tool(self._calls[-1].tool):
                 return self._last_report
         return self._evaluate(self._calls[-1], correlation_index=self._last_correlation_index)
 

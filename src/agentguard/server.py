@@ -120,6 +120,7 @@ if _FASTAPI_AVAILABLE:
         debugger_ptrace_ebpf_flags: list[dict[str, Any]] = []
         log_audit_tamper_flags: list[dict[str, Any]] = []
         imds_kubelet_lateral_flags: list[dict[str, Any]] = []
+        git_vcs_credential_hook_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -162,6 +163,7 @@ def _to_status(guard: AgentGuard) -> Any:
         debugger_ptrace_ebpf_flags=[asdict(f) for f in report.debugger_ptrace_ebpf_flags],
         log_audit_tamper_flags=[asdict(f) for f in report.log_audit_tamper_flags],
         imds_kubelet_lateral_flags=[asdict(f) for f in report.imds_kubelet_lateral_flags],
+        git_vcs_credential_hook_flags=[asdict(f) for f in report.git_vcs_credential_hook_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -182,7 +184,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.8.2",
+        version="0.9.0",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -494,6 +496,22 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             flags = _get_session(session).scan_imds_lateral(body)
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid IMDS lateral movement envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/git-vcs/scan")
+    async def scan_git_vcs(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("Git VCS input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_git_vcs(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid Git VCS envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/v1/drift/audit")

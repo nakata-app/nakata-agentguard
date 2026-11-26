@@ -121,7 +121,7 @@ def test_disable_and_posture():
     config = GuardConfig(enable_unicode_trojan_guard=False)
     assert not AgentGuard(config).scan_mcp_call("write_file", {"content": "dummy\u202e"})
     assert verify_defense_posture(config)["status"] == "DEGRADED"
-    assert len([c for c in verify_defense_posture(GuardConfig())["checks"] if c["check"].startswith("enable_")]) == 32
+    assert len([c for c in verify_defense_posture(GuardConfig())["checks"] if c["check"].startswith("enable_")]) == 33
     with pytest.raises(ValueError):
         load_verified_policy_bundle(export_policy_bundle(config))
     assert load_verified_policy_bundle(export_policy_bundle(config), refuse_weakened_defaults=False).enable_unicode_trojan_guard is False
@@ -257,4 +257,4 @@ def test_version_and_zero_dependencies():
 
     data = tomllib.loads(Path("pyproject.toml").read_text())
     assert data["project"]["dependencies"] == []
-    assert data["project"]["version"] == __version__ == "1.0.2"
+    assert data["project"]["version"] == __version__ == "1.0.3"

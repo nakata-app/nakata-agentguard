@@ -87,7 +87,7 @@ def test_policy(config, tmp_path):
     with pytest.raises(ValueError):
         load_verified_policy_bundle(path)
     assert verify_defense_posture(config)["status"] == "DEGRADED"
-    assert sum(c["check"].startswith("enable_") for c in verify_defense_posture(GuardConfig())["checks"]) == 32
+    assert sum(c["check"].startswith("enable_") for c in verify_defense_posture(GuardConfig())["checks"]) == 33
 
 
 def test_audit_sarif_forensics(tmp_path):

@@ -122,7 +122,7 @@ def test_policy_posture(tmp_path):
     with pytest.raises(ValueError):
         load_verified_policy_bundle(path)
     assert verify_defense_posture(config)["status"] == "DEGRADED"
-    assert sum(c["check"].startswith("enable_") for c in verify_defense_posture(GuardConfig())["checks"]) == 32
+    assert sum(c["check"].startswith("enable_") for c in verify_defense_posture(GuardConfig())["checks"]) == 33
     assert not AgentGuard(config).scan_container_runtime({"tool": "shell", "args": {"command": "docker run --privileged dummy"}})
 
 
@@ -180,4 +180,4 @@ def test_integrity_version():
     assert verify_self_integrity(manifest, expected_sha256=manifest["manifest_sha256"])["ok"]
     assert any("container_runtime_guard.py" in name for name in manifest["files"])
     project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
-    assert project["dependencies"] == [] and project["version"] == "1.0.2"
+    assert project["dependencies"] == [] and project["version"] == "1.0.3"

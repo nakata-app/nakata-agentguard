@@ -71,6 +71,7 @@ if _FASTAPI_AVAILABLE:
         output: str | None = None
         tokens: int = 0
         cost_usd: float = 0.0
+        untrusted_output: bool = False
 
     class McpScanRequest(BaseModel):
         tools: list[dict[str, Any]] | None = None
@@ -79,6 +80,9 @@ if _FASTAPI_AVAILABLE:
         tool_name: str | None = None
         arguments: dict[str, Any] | None = None
         args: dict[str, Any] | None = None
+        output: str | None = None
+        session_trace: list[dict[str, Any]] | None = None
+        untrusted_output: bool = False
 
     class StatusResponse(BaseModel):
         action: str
@@ -98,6 +102,7 @@ if _FASTAPI_AVAILABLE:
         ssrf_flags: list[dict[str, Any]] = []
         tool_arg_flags: list[dict[str, Any]] = []
         supply_chain_flags: list[dict[str, Any]] = []
+        correlation_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -122,6 +127,7 @@ def _to_status(guard: AgentGuard) -> Any:
         ssrf_flags=[asdict(f) for f in report.ssrf_flags],
         tool_arg_flags=[asdict(f) for f in report.tool_arg_flags],
         supply_chain_flags=[asdict(f) for f in report.supply_chain_flags],
+        correlation_flags=[asdict(f) for f in report.correlation_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -142,7 +148,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.5.3",
+        version="0.5.4",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -159,6 +165,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             output=body.output,
             tokens=body.tokens,
             cost_usd=body.cost_usd,
+            untrusted_output=body.untrusted_output,
         )
         _total_records += 1
         st = _to_status(guard)
@@ -177,6 +184,11 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
                 raise ValueError("conflicting tool names")
             if body.arguments is not None and body.args is not None and body.arguments != body.args:
                 raise ValueError("conflicting call arguments")
+            if body.session_trace is not None:
+                if body.untrusted_output or any(v is not None for v in (tool, arguments, body.tools, body.output)):
+                    raise ValueError("ambiguous trace request")
+                flags.extend(guard.scan_session_trace(body.session_trace))
+                return {"ok": not flags, "flags": [asdict(f) for f in flags]}
             if tool is not None or arguments is not None:
                 if not tool or arguments is None:
                     raise ValueError("invalid MCP call")
@@ -186,6 +198,9 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
                 flags.extend(guard.register_mcp_tools(body.tools, body.server))
             if tool is not None:
                 flags.extend(f for f in guard.scan_mcp_call(tool, arguments) if f not in flags)
+                if body.output is not None:
+                    report = guard.record(tool, arguments, output=body.output, untrusted_output=body.untrusted_output)
+                    flags.extend(f for f in report.correlation_flags if f not in flags)
         except (OSError, ValueError, TypeError):
             raise HTTPException(status_code=422, detail="invalid MCP manifest") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}

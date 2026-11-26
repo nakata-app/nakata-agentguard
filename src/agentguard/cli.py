@@ -387,13 +387,26 @@ def cmd_scan_mcp(args: argparse.Namespace) -> None:
 
     try:
         with open(args.file, encoding="utf-8") as stream:
-            manifest = json.load(stream)
+            if args.session_trace:
+                raw = stream.read()
+                try:
+                    manifest = json.loads(raw)
+                    if isinstance(manifest, dict):
+                        manifest = [manifest]
+                except json.JSONDecodeError:
+                    manifest = [json.loads(line) for line in raw.splitlines() if line.strip()]
+            else:
+                manifest = json.load(stream)
         tools = manifest.get("tools") if isinstance(manifest, dict) else manifest
         guard = AgentGuard(GuardConfig(workspace_root=args.workspace_root, allowed_paths=args.allow_path,
-                                       mcp_pins_path=args.pins_path, allowed_registries=args.allow_registry))
+                                       mcp_pins_path=args.pins_path, allowed_registries=args.allow_registry,
+                                       allowed_ssrf_hosts=args.allow_ssrf_host))
         flags = []
         tool = arguments = None
-        if isinstance(manifest, dict) and any(k in manifest for k in ("tool", "tool_name", "arguments", "args")):
+        if args.session_trace:
+            flags.extend(guard.scan_session_trace(manifest))
+            tools = None
+        elif isinstance(manifest, dict) and any(k in manifest for k in ("tool", "tool_name", "arguments", "args")):
             if "tool" in manifest and "tool_name" in manifest and manifest["tool"] != manifest["tool_name"]:
                 raise ValueError("conflicting tool names")
             if "arguments" in manifest and "args" in manifest and manifest["arguments"] != manifest["args"]:
@@ -508,6 +521,8 @@ def main() -> None:
     p_mcp.add_argument("--workspace-root")
     p_mcp.add_argument("--allow-path", action="append", default=[])
     p_mcp.add_argument("--allow-registry", action="append", default=[])
+    p_mcp.add_argument("--session-trace", action="store_true", help="scan a JSON array or JSONL trace offline")
+    p_mcp.add_argument("--allow-ssrf-host", action="append", default=[])
     p_verify = sub.add_parser("verify-audit", help="verify JSONL audit integrity")
     p_verify.add_argument("file")
     p_verify.add_argument("--hmac-key-env")

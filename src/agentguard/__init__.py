@@ -15,6 +15,7 @@ from agentguard.allowlist import Allowlist
 from agentguard.audit_chain import TamperEvidentAuditChain, verify_audit_chain
 from agentguard.detectors.dlp import DlpFinding, SecretDlpScanner
 from agentguard.detectors.mcp_firewall import McpFirewall, McpFlag
+from agentguard.detectors.session_correlator import SessionExfilCorrelator
 from agentguard.detectors.ssrf import SsrfEgressDetector, SsrfFlag
 from agentguard.detectors.supply_chain_guard import scan_supply_chain_and_exfil
 from agentguard.detectors.tool_arg_firewall import scan_tool_arguments
@@ -24,6 +25,7 @@ from agentguard.models import (
     Action,
     AgentReport,
     BudgetStatus,
+    CorrelationFlag,
     DangerCategory,
     DangerFlag,
     LoopInfo,
@@ -35,7 +37,7 @@ from agentguard.models import (
 )
 from agentguard.sarif import export_sarif
 
-__version__ = "0.5.3"
+__version__ = "0.5.4"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -51,6 +53,8 @@ __all__ = [
     "ToolCall",
     "ToolArgFlag",
     "SupplyChainFlag",
+    "CorrelationFlag",
+    "SessionExfilCorrelator",
     "scan_supply_chain_and_exfil",
     "scan_tool_arguments",
     "DlpFinding",

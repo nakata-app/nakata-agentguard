@@ -14,6 +14,7 @@ from agentguard.detectors.dlp import SecretDlpScanner
 from agentguard.detectors.mcp_firewall import McpFirewall
 from agentguard.detectors.output import OutputMonitor
 from agentguard.detectors.rate import RateMonitor
+from agentguard.detectors.session_correlator import SessionExfilCorrelator
 from agentguard.detectors.ssrf import SsrfEgressDetector
 from agentguard.detectors.supply_chain_guard import scan_supply_chain_and_exfil
 from agentguard.detectors.tool_arg_firewall import scan_tool_arguments
@@ -75,6 +76,9 @@ class GuardConfig:
     allow_shell_operators: bool = False
     enable_supply_chain_guard: bool = True
     allowed_registries: list[str] = field(default_factory=list)
+    enable_session_correlator: bool = True
+    correlation_window: int = 64
+    allowed_ssrf_hosts: list[str] = field(default_factory=list)
 
     @classmethod
     def from_file(cls, path: str) -> GuardConfig:
@@ -116,7 +120,7 @@ class GuardConfig:
             if not isinstance(hosts, list) or not all(isinstance(h, str) for h in hosts):
                 raise ValueError("ssrf_allow_hosts must be a list of strings")
             kwargs["ssrf_allow_hosts"] = hosts
-        for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard"):
+        for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard", "enable_session_correlator"):
             if key in guard_section:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
@@ -135,6 +139,16 @@ class GuardConfig:
             if not isinstance(registries, list) or not all(isinstance(h, str) for h in registries):
                 raise ValueError("allowed_registries must be a list of strings")
             kwargs["allowed_registries"] = registries
+        if "correlation_window" in guard_section:
+            window = guard_section["correlation_window"]
+            if type(window) is not int or not 1 <= window <= 256:
+                raise ValueError("invalid correlation window")
+            kwargs["correlation_window"] = window
+        if "allowed_ssrf_hosts" in guard_section:
+            hosts = guard_section["allowed_ssrf_hosts"]
+            if not isinstance(hosts, list) or not all(isinstance(h, str) for h in hosts):
+                raise ValueError("allowed_ssrf_hosts must be a list of strings")
+            kwargs["allowed_ssrf_hosts"] = hosts
         cfg = cls(**kwargs)
         cfg.allowlist = loaded["allowlist"]
         return cfg
@@ -158,10 +172,14 @@ class AgentGuard:
         self._dlp = SecretDlpScanner()
         self._untrusted = UntrustedOutputScanner()
         self._mcp = self._new_mcp()
-        self._ssrf = SsrfEgressDetector(self.config.ssrf_allow_hosts)
+        hosts = [*self.config.ssrf_allow_hosts, *self.config.allowed_ssrf_hosts]
+        self._ssrf = SsrfEgressDetector(hosts)
+        self._correlator = SessionExfilCorrelator(correlation_window=self.config.correlation_window,
+                                                allowed_ssrf_hosts=hosts)
         self._audit = (TamperEvidentAuditChain(self.config.audit_log_path, self.config.audit_hmac_key)
                        if self.config.audit_log_path is not None else None)
         self._last_report: AgentReport | None = None
+        self._last_correlation_index = 0
         self._loop_events: int = 0
         self._danger_events: int = 0
         self._output_events: int = 0
@@ -237,19 +255,58 @@ class AgentGuard:
             return []
         return scan_supply_chain_and_exfil(tool_name, arguments, allowed_registries=self.config.allowed_registries)
 
+    def _correlate(self, tool, args, *, index=None):
+        if not self.config.enable_session_correlator:
+            return []
+        return self._correlator.check(tool, args, index=index)
+
+    def scan_untrusted_output(self, output, *, tool="external"):
+        flags = self._untrusted.scan(output) if self.config.enable_untrusted_output_scan else []
+        if self.config.enable_session_correlator:
+            self._correlator.ingest(tool, {}, output, untrusted=True,
+                                    sensitive=bool(self.config.enable_dlp and output and self._dlp.scan(output)))
+        return flags
+
     def scan_mcp_call(self, tool_name, arguments):
         """Inspect before execution; return findings without recording an executed call."""
         tool_flags = self._scan_tool_args(tool_name, arguments)
         supply_flags = self._scan_supply_chain(tool_name, arguments)
-        flags = [*tool_flags, *supply_flags, *self._mcp.flags_for(tool_name), *self._ssrf.scan_args(arguments)]
+        correlation_flags = self._correlate(tool_name, arguments)
+        flags = [*tool_flags, *supply_flags, *correlation_flags, *self._mcp.flags_for(tool_name), *self._ssrf.scan_args(arguments)]
         if self.config.enable_dlp and self.config.halt_on_secret_egress:
             flags.extend(self._dlp.scan_args(arguments))
         if self._audit is not None:
             key = "mcp-preflight:" + hashlib.sha256(tool_name.encode("utf-8", "surrogatepass")).hexdigest()
             self._audit.append(key, "halt" if flags else "continue",
-                               {"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags),
+                               {"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags), "correlation_count": len(correlation_flags),
                                 "findings": [asdict(f) for f in flags]},
-                               summary_counts={"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags)})
+                               summary_counts={"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags),
+                                               "correlation_count": len(correlation_flags)})
+        return flags
+
+    def scan_session_trace(self, trace):
+        """Offline trace replay: never dispatch tools; validate all events first."""
+        if not isinstance(trace, list) or not trace or len(trace) > 4096:
+            raise ValueError("invalid session trace")
+        validated = []
+        for event in trace:
+            if not isinstance(event, dict):
+                raise ValueError("invalid trace event")
+            tool = event.get("tool", event.get("tool_name"))
+            args = event.get("arguments", event.get("args", {}))
+            output = event.get("output")
+            untrusted = event.get("untrusted_output", False)
+            if (type(untrusted) is not bool or not isinstance(tool, str) or not tool or not isinstance(args, dict)
+                    or (output is not None and not isinstance(output, str))
+                    or ("tool" in event and "tool_name" in event and event["tool"] != event["tool_name"])
+                    or ("args" in event and "arguments" in event and event["args"] != event["arguments"])):
+                raise ValueError("invalid trace event")
+            validated.append((tool, args, output, untrusted))
+        flags = []
+        for tool, args, output, untrusted in validated:
+            flags.extend(self.scan_mcp_call(tool, args))
+            report = self.record(tool, args, output=output, untrusted_output=untrusted)
+            flags.extend(f for f in report.correlation_flags if f not in flags)
         return flags
 
     def redact_text(self, text: str):
@@ -262,11 +319,18 @@ class AgentGuard:
         output: str | None = None,
         tokens: int = 0,
         cost_usd: float = 0.0,
+        *,
+        untrusted_output: bool = False,
     ) -> AgentReport:
         call = ToolCall(tool=tool, args=args, output=output, tokens=tokens, cost_usd=cost_usd)
         self._calls.append(call)
         self._budget.add(tokens, cost_usd)
         report = self._evaluate(call)
+        if self.config.enable_session_correlator:
+            self._correlator.ingest(tool, args, output,
+                                    sensitive=any(f.source == "output" for f in report.dlp_flags),
+                                    untrusted=untrusted_output or bool(report.untrusted_output_flags))
+        self._last_correlation_index = self._correlator.index
         if report.loop:
             self._loop_events += 1
         if report.dangers:
@@ -287,11 +351,14 @@ class AgentGuard:
                      "tool_args": [asdict(f) for f in report.tool_arg_flags],
                      "supply_chain_count": len(report.supply_chain_flags),
                      "supply_chain": [asdict(f) for f in report.supply_chain_flags],
+                     "correlation_count": len(report.correlation_flags),
+                     "correlation": [asdict(f) for f in report.correlation_flags],
                      "danger": [d.category.value for d in report.dangers],
                      "output": [f.issue.value for f in report.output_flags],
                      "loop": report.loop.loop_type.value if report.loop else None},
                     summary_counts={"tool_arg_count": len(report.tool_arg_flags),
-                                    "supply_chain_count": len(report.supply_chain_flags)},
+                                    "supply_chain_count": len(report.supply_chain_flags),
+                                    "correlation_count": len(report.correlation_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
@@ -299,7 +366,7 @@ class AgentGuard:
         self._last_report = report
         return report
 
-    def _evaluate(self, latest: ToolCall) -> AgentReport:
+    def _evaluate(self, latest: ToolCall, *, correlation_index=None) -> AgentReport:
         loop_info = self._loop.check(self._calls)
         budget = self._budget.status()
         output_flags = self._output_monitor.check(latest.output)
@@ -406,6 +473,11 @@ class AgentGuard:
             action = Action.HALT
             reasons.append("supply chain or encoded secret boundary")
             dangers = [replace(d, args_snippet="[REDACTED:SUPPLY_CHAIN]", matched_pattern="[REDACTED]") for d in dangers]
+        correlation_flags = self._correlate(latest.tool, latest.args, index=correlation_index)
+        if correlation_flags:
+            action = Action.HALT
+            reasons.append("cross-call exfiltration boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:CORRELATION]", matched_pattern="[REDACTED]") for d in dangers]
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -441,6 +513,7 @@ class AgentGuard:
             ssrf_flags=ssrf_flags,
             tool_arg_flags=tool_arg_flags,
             supply_chain_flags=supply_chain_flags,
+            correlation_flags=correlation_flags,
             redacted_output=redacted_output,
         )
 
@@ -459,9 +532,9 @@ class AgentGuard:
                 allowlist_match=None,
             )
         if self._last_report is not None:
-            if self.config.redact_outputs or self._audit is not None:
+            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags:
                 return self._last_report
-        return self._evaluate(self._calls[-1])
+        return self._evaluate(self._calls[-1], correlation_index=self._last_correlation_index)
 
     def stats(self) -> SessionStats:
         tool_freq = dict(Counter(c.tool for c in self._calls))
@@ -499,6 +572,8 @@ class AgentGuard:
     def snapshot(self) -> dict[str, Any]:
         return {
             "calls": [c.to_dict() for c in self._calls],
+            "session_correlator": self._correlator.snapshot(),
+            "last_correlation_index": self._last_correlation_index,
             "loop_events": self._loop_events,
             "danger_events": self._danger_events,
             "output_events": self._output_events,
@@ -508,6 +583,10 @@ class AgentGuard:
     def restore(self, data: dict[str, Any]) -> None:
         self._last_report = None
         self._mcp = self._new_mcp()
+        self._correlator.reset()
+        if "session_correlator" in data and self.config.enable_session_correlator:
+            self._correlator.restore(data["session_correlator"])
+        self._last_correlation_index = data.get("last_correlation_index", self._correlator.index)
         self._calls = [ToolCall.from_dict(d) for d in data.get("calls", [])]
         self._loop_events = data.get("loop_events", 0)
         self._danger_events = data.get("danger_events", 0)
@@ -527,6 +606,8 @@ class AgentGuard:
 
     def reset(self) -> None:
         self._calls.clear()
+        self._correlator.reset()
+        self._last_correlation_index = 0
         self._last_report = None
         self._mcp = self._new_mcp()
         self._loop_events = 0

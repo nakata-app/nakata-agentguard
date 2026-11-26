@@ -83,6 +83,8 @@ def _validate_payload(payload):
         raise ValueError("invalid posture")
     names = [*_CORE, "enable_untrusted_output_scan", "allow_destructive_db_ops", "allow_loopback_browser_targets", "allow_public_listener_binds", "allow_untainted_screen_capture", "policy_bundle", "mcp_pin_store", "audit_chain"]
     checks = posture["checks"]
+    if isinstance(checks, list) and len(checks) < len(names):
+        names.remove("enable_archive_symlink_ipc_guard")
     if isinstance(checks, list) and len(checks) <= len(names) - 2:
         names.remove("enable_desktop_privacy_gui_guard")
         names.remove("allow_untainted_screen_capture")

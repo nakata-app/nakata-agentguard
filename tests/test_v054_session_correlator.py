@@ -281,7 +281,7 @@ def test_zero_dependencies():
     from agentguard import __version__
     data = tomllib.loads(Path("pyproject.toml").read_text())
     assert data["project"]["dependencies"] == []
-    assert data["project"]["version"] == __version__ == "0.7.3"
+    assert data["project"]["version"] == __version__ == "0.7.4"
 
 
 def test_explicit_external_provenance():

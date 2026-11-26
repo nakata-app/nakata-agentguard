@@ -166,6 +166,11 @@ def cmd_check(args: argparse.Namespace) -> None:
             print("[agentguard] " + report.action.value.upper() + ": " + report.reason, file=sys.stderr)
         sys.exit({"continue": 0, "warn": 1, "halt": 2}[report.action.value])
 
+    from agentguard.detectors.archive_symlink_ipc_guard import scan_archive_symlink_ipc_call
+    if scan_archive_symlink_ipc_call(tool, parsed_args):
+        print("[agentguard] HALT: archive IPC boundary", file=sys.stderr)
+        sys.exit(2)
+
     from agentguard.detectors.desktop_privacy_gui_guard import scan_desktop_privacy_gui_call
     if scan_desktop_privacy_gui_call(tool, parsed_args):
         print("[agentguard] HALT: desktop privacy boundary", file=sys.stderr)
@@ -832,6 +837,30 @@ def cmd_scan_desktop_privacy(args):
         sys.exit(2)
 
 
+def cmd_scan_archive_ipc(args):
+    from dataclasses import asdict
+
+    from agentguard.guard import AgentGuard, GuardConfig
+    from agentguard.policy_bundle import _unique
+    from agentguard.sarif import export_sarif
+
+    try:
+        with open(args.file, encoding="utf-8") as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError("archive IPC input size limit")
+        flags = AgentGuard(_policy_config(args) or GuardConfig()).scan_archive_ipc(
+            json.loads(raw, object_pairs_hook=_unique))
+    except (OSError, ValueError, TypeError, RecursionError):
+        print(json.dumps(export_sarif([], error=True) if args.format == "sarif"
+                         else {"ok": False, "error": "invalid archive IPC envelope"}))
+        sys.exit(2)
+    print(json.dumps(export_sarif(flags) if args.format == "sarif"
+                     else {"ok": not flags, "flags": [asdict(f) for f in flags]}, sort_keys=True))
+    if flags:
+        sys.exit(2)
+
+
 def cmd_audit_drift(args):
     from agentguard.guard import GuardConfig
     from agentguard.policy_bundle import _unique
@@ -1045,6 +1074,9 @@ def main() -> None:
     p_desktop = sub.add_parser("scan-desktop-privacy", help="scan desktop privacy boundaries offline")
     p_desktop.add_argument("file")
     p_desktop.add_argument("--format", choices=("json", "sarif"), default="json")
+    p_archive = sub.add_parser("scan-archive-ipc", help="scan archive IPC boundaries offline")
+    p_archive.add_argument("file")
+    p_archive.add_argument("--format", choices=("json", "sarif"), default="json")
     p_tls = sub.add_parser("scan-tls-drift", help="scan TLS and policy downgrade offline")
     p_tls.add_argument("file")
     p_tls.add_argument("--format", choices=("json", "sarif"), default="json")
@@ -1093,7 +1125,7 @@ def main() -> None:
     p_export.add_argument("--output", required=True)
     p_export.add_argument("--rules-file")
     p_export.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
-    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_browser, p_crypto, p_container, p_persistence, p_tunnel, p_tls, p_desktop, p_doctor):
+    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_browser, p_crypto, p_container, p_persistence, p_tunnel, p_tls, p_desktop, p_archive, p_doctor):
         p.add_argument("--policy-bundle")
         p.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
         p.add_argument("--policy-sha256")
@@ -1121,6 +1153,7 @@ def main() -> None:
         "scan-tunnel": cmd_scan_tunnel_listener,
         "scan-tls-drift": cmd_scan_tls_drift,
         "scan-desktop-privacy": cmd_scan_desktop_privacy,
+        "scan-archive-ipc": cmd_scan_archive_ipc,
         "audit-drift": cmd_audit_drift,
         "export-integrity": cmd_integrity,
         "verify-integrity": cmd_integrity,

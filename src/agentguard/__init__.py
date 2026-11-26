@@ -13,6 +13,7 @@ Quick start::
 
 from agentguard.allowlist import Allowlist
 from agentguard.audit_chain import TamperEvidentAuditChain, verify_audit_chain
+from agentguard.detectors.archive_symlink_ipc_guard import scan_archive_symlink_ipc_call
 from agentguard.detectors.browser_cdp_guard import scan_browser_cdp_call
 from agentguard.detectors.cloud_iac_guard import scan_cloud_iac_call
 from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
@@ -40,6 +41,7 @@ from agentguard.incident_forensics import export_forensic_bundle, verify_forensi
 from agentguard.models import (
     Action,
     AgentReport,
+    ArchiveSymlinkIpcFlag,
     BudgetStatus,
     CloudIacFlag,
     ConfigTamperFlag,
@@ -64,7 +66,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "0.7.3"
+__version__ = "0.7.4"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -99,6 +101,8 @@ __all__ = [
     "scan_tls_downgrade_or_drift_call",
     "scan_desktop_privacy_gui_call",
     "DesktopPrivacyGuiFlag",
+    "ArchiveSymlinkIpcFlag",
+    "scan_archive_symlink_ipc_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",

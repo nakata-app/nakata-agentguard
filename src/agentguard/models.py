@@ -298,6 +298,15 @@ class DesktopPrivacyGuiFlag:
 
 
 @dataclass
+class ArchiveSymlinkIpcFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -333,6 +342,7 @@ class AgentReport:
 
     tls_drift_flags: list[TlsDriftFlag] = field(default_factory=list)
     desktop_privacy_gui_flags: list[DesktopPrivacyGuiFlag] = field(default_factory=list)
+    archive_symlink_ipc_flags: list[ArchiveSymlinkIpcFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -384,6 +394,7 @@ class AgentReport:
             "tunnel_listener_flags": [asdict(f) for f in self.tunnel_listener_flags],
             "tls_drift_flags": [asdict(f) for f in self.tls_drift_flags],
             "desktop_privacy_gui_flags": [asdict(f) for f in self.desktop_privacy_gui_flags],
+            "archive_symlink_ipc_flags": [asdict(f) for f in self.archive_symlink_ipc_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

@@ -122,6 +122,7 @@ if _FASTAPI_AVAILABLE:
         imds_kubelet_lateral_flags: list[dict[str, Any]] = []
         git_vcs_credential_hook_flags: list[dict[str, Any]] = []
         ml_dropper_alias_shadow_flags: list[dict[str, Any]] = []
+        proxy_sslkeylog_dns_poison_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -166,6 +167,7 @@ def _to_status(guard: AgentGuard) -> Any:
         imds_kubelet_lateral_flags=[asdict(f) for f in report.imds_kubelet_lateral_flags],
         git_vcs_credential_hook_flags=[asdict(f) for f in report.git_vcs_credential_hook_flags],
         ml_dropper_alias_shadow_flags=[asdict(f) for f in report.ml_dropper_alias_shadow_flags],
+        proxy_sslkeylog_dns_poison_flags=[asdict(f) for f in report.proxy_sslkeylog_dns_poison_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -186,7 +188,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.9.1",
+        version="0.9.2",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -530,6 +532,22 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             flags = _get_session(session).scan_ml_dropper(body)
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid ML dropper envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/proxy-dns/scan")
+    async def scan_proxy_dns(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("proxy DNS input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_proxy_dns(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid proxy DNS envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/v1/drift/audit")

@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from agentguard.detectors.proxy_sslkeylog_dns_poison_guard import proxy_env_rule
 from agentguard.detectors.tls_downgrade_drift_guard import env_rule
 from agentguard.policy_bundle import _CORE, _canonical, _key, _read, _unique, load_verified_policy_bundle
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
@@ -59,7 +60,7 @@ def audit_policy_drift(config, environment=None, policy_bundle=None, *, policy_h
             for key, value in environment.items():
                 if not isinstance(key, str) or not isinstance(value, (str, int, bool)):
                     findings.add("environment:invalid")
-                elif (rule := env_rule(key, value)):
+                elif (rule := env_rule(key, value) or proxy_env_rule(key, value)):
                     findings.add("environment:" + rule)
     if policy_bundle is not None:
         try:

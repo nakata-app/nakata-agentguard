@@ -83,6 +83,8 @@ def _validate_payload(payload):
         raise ValueError("invalid posture")
     names = [*_CORE, "enable_untrusted_output_scan", "allow_destructive_db_ops", "allow_loopback_browser_targets", "allow_public_listener_binds", "policy_bundle", "mcp_pin_store", "audit_chain"]
     checks = posture["checks"]
+    if isinstance(checks, list) and len(checks) < len(names):
+        names.remove("enable_tls_downgrade_drift_guard")
     if isinstance(checks, list) and len(checks) in {len(names) - 2, len(names) - 3, len(names) - 4, len(names) - 5, len(names) - 7, len(names) - 9}:
         omitted = {"enable_tunnel_listener_guard", "allow_public_listener_binds"}
         if len(checks) <= len(names) - 3:

@@ -114,6 +114,7 @@ if _FASTAPI_AVAILABLE:
         container_runtime_flags: list[dict[str, Any]] = []
         host_persistence_flags: list[dict[str, Any]] = []
         tunnel_listener_flags: list[dict[str, Any]] = []
+        tls_drift_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -150,6 +151,7 @@ def _to_status(guard: AgentGuard) -> Any:
         container_runtime_flags=[asdict(f) for f in report.container_runtime_flags],
         host_persistence_flags=[asdict(f) for f in report.host_persistence_flags],
         tunnel_listener_flags=[asdict(f) for f in report.tunnel_listener_flags],
+        tls_drift_flags=[asdict(f) for f in report.tls_drift_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -170,7 +172,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.7.1",
+        version="0.7.2",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -387,6 +389,42 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid tunnel listener envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/drift/scan")
+    async def scan_tls_drift(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("TLS drift input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_tls_drift(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid TLS drift envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/drift/audit")
+    async def drift_audit(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+        from agentguard.policy_drift import audit_policy_drift
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("drift input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            if not isinstance(body, dict) or set(body) - {"environment", "integrity_manifest"}:
+                raise ValueError("invalid drift request")
+            return audit_policy_drift(_get_session(session).config, body.get("environment"),
+                                      integrity_manifest=body.get("integrity_manifest"),
+                                      integrity_hmac_key=integrity_hmac_key, integrity_sha256=integrity_sha256)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid drift audit request") from None
 
     @app.post("/v1/integrity")
     async def verify_integrity(request: Request):

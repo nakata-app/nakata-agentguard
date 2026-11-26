@@ -29,6 +29,7 @@ from agentguard.detectors.sql_db_guard import scan_sql_db_call
 from agentguard.detectors.ssrf import SsrfEgressDetector, SsrfFlag
 from agentguard.detectors.subagent_delegation_guard import scan_delegation_call
 from agentguard.detectors.supply_chain_guard import scan_supply_chain_and_exfil
+from agentguard.detectors.tls_downgrade_drift_guard import scan_tls_downgrade_or_drift_call
 from agentguard.detectors.tool_arg_firewall import scan_tool_arguments
 from agentguard.detectors.tunnel_listener_guard import scan_tunnel_listener_call
 from agentguard.detectors.unicode_trojan_guard import scan_unicode_and_terminal, strip_dangerous_terminal_escapes
@@ -56,11 +57,12 @@ from agentguard.models import (
     UnicodeTrojanFlag,
 )
 from agentguard.policy_bundle import export_policy_bundle, load_verified_policy_bundle
+from agentguard.policy_drift import audit_policy_drift, sign_policy_drift_receipt, verify_policy_drift_receipt
 from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "0.7.1"
+__version__ = "0.7.2"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -92,6 +94,10 @@ __all__ = [
     "scan_container_runtime_call",
     "scan_host_persistence_call",
     "scan_tunnel_listener_call",
+    "scan_tls_downgrade_or_drift_call",
+    "audit_policy_drift",
+    "sign_policy_drift_receipt",
+    "verify_policy_drift_receipt",
     "build_self_integrity_manifest",
     "verify_self_integrity",
     "strip_dangerous_terminal_escapes",

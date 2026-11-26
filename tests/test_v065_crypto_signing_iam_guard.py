@@ -168,7 +168,7 @@ def test_policy_and_posture(tmp_path):
     export_policy_bundle(disabled, output_path=path)
     with pytest.raises(ValueError):
         load_verified_policy_bundle(path)
-    assert sum(c["check"].startswith("enable_") for c in verify_defense_posture(GuardConfig())["checks"]) == 19
+    assert sum(c["check"].startswith("enable_") for c in verify_defense_posture(GuardConfig())["checks"]) == 20
 
 
 def test_audit_record_sarif_forensics(tmp_path):
@@ -211,7 +211,7 @@ def test_integrity_version():
     assert verify_self_integrity(manifest, expected_sha256=manifest["manifest_sha256"])["ok"]
     assert any("crypto_signing_iam_guard.py" in name for name in manifest["files"])
     project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
-    assert project["dependencies"] == [] and project["version"] == "0.7.0"
+    assert project["dependencies"] == [] and project["version"] == "0.7.1"
 
 
 @pytest.mark.parametrize("command", [

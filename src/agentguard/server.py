@@ -113,6 +113,7 @@ if _FASTAPI_AVAILABLE:
         crypto_iam_flags: list[dict[str, Any]] = []
         container_runtime_flags: list[dict[str, Any]] = []
         host_persistence_flags: list[dict[str, Any]] = []
+        tunnel_listener_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -148,6 +149,7 @@ def _to_status(guard: AgentGuard) -> Any:
         crypto_iam_flags=[asdict(f) for f in report.crypto_iam_flags],
         container_runtime_flags=[asdict(f) for f in report.container_runtime_flags],
         host_persistence_flags=[asdict(f) for f in report.host_persistence_flags],
+        tunnel_listener_flags=[asdict(f) for f in report.tunnel_listener_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -168,7 +170,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.7.0",
+        version="0.7.1",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -368,6 +370,22 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             flags = _get_session(session).scan_host_persistence(body)
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid host persistence envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/tunnel/scan")
+    async def scan_tunnel_listener(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("tunnel listener input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_tunnel_listener(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid tunnel listener envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/v1/integrity")

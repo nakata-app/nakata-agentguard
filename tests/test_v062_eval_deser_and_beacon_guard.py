@@ -142,7 +142,7 @@ def test_record_and_report():
     assert report.redacted_output == "[REDACTED:BEACON]"
     assert report.to_dict()["eval_beacon_flags"][0]["rule_id"] == BEACON
     assert guard.report().eval_beacon_flags == report.eval_beacon_flags
-    assert export_sarif(report)["runs"][0]["tool"]["driver"]["version"] == "0.7.0"
+    assert export_sarif(report)["runs"][0]["tool"]["driver"]["version"] == "0.7.1"
     assert IMAGE not in json.dumps(export_sarif(report))
 
 
@@ -151,7 +151,7 @@ def test_disabled_and_posture():
     assert not AgentGuard(cfg).scan_beacon({"tool": "webhook_post", "args": {"body": IMAGE}})
     assert verify_defense_posture(cfg)["status"] == "DEGRADED"
     checks = verify_defense_posture(GuardConfig())["checks"]
-    assert sum(c["check"].startswith("enable_") for c in checks) == 19
+    assert sum(c["check"].startswith("enable_") for c in checks) == 20
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -223,4 +223,4 @@ def test_zero_dependencies():
     import tomllib
 
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
-    assert project["dependencies"] == [] and project["version"] == "0.7.0"
+    assert project["dependencies"] == [] and project["version"] == "0.7.1"

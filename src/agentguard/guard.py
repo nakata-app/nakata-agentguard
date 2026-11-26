@@ -33,6 +33,7 @@ from agentguard.detectors.subagent_delegation_guard import (
 )
 from agentguard.detectors.supply_chain_guard import scan_supply_chain_and_exfil
 from agentguard.detectors.tool_arg_firewall import scan_tool_arguments
+from agentguard.detectors.tunnel_listener_guard import scan_tunnel_listener_call
 from agentguard.detectors.unicode_trojan_guard import scan_unicode_and_terminal, strip_dangerous_terminal_escapes
 from agentguard.detectors.untrusted_output import UntrustedOutputScanner
 from agentguard.models import Action, AgentReport, SessionStats, ToolCall
@@ -114,6 +115,8 @@ class GuardConfig:
     enable_crypto_signing_iam_guard: bool = True
     enable_container_runtime_guard: bool = True
     enable_host_persistence_guard: bool = True
+    enable_tunnel_listener_guard: bool = True
+    allow_public_listener_binds: bool = False
     allow_loopback_browser_targets: bool = False
     enable_sql_db_guard: bool = True
     allow_destructive_db_ops: bool = False
@@ -127,6 +130,8 @@ class GuardConfig:
     def __post_init__(self):
         if type(self.enable_crypto_signing_iam_guard) is not bool:
             raise ValueError("invalid crypto IAM firewall configuration")
+        if type(self.enable_tunnel_listener_guard) is not bool or type(self.allow_public_listener_binds) is not bool:
+            raise ValueError("invalid tunnel listener firewall configuration")
         if type(self.enable_host_persistence_guard) is not bool:
             raise ValueError("invalid host persistence firewall configuration")
         if type(self.enable_container_runtime_guard) is not bool:
@@ -191,7 +196,7 @@ class GuardConfig:
             kwargs["ssrf_allow_hosts"] = hosts
         for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard", "enable_session_correlator",
                     "enable_config_tamper_guard", "allow_control_plane_writes", "enable_cloud_iac_guard",
-                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "allow_destructive_db_ops", "enable_browser_cdp_guard", "allow_loopback_browser_targets", "enable_crypto_signing_iam_guard", "enable_container_runtime_guard", "enable_host_persistence_guard"):
+                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "allow_destructive_db_ops", "enable_browser_cdp_guard", "allow_loopback_browser_targets", "enable_crypto_signing_iam_guard", "enable_container_runtime_guard", "enable_host_persistence_guard", "enable_tunnel_listener_guard", "allow_public_listener_binds"):
             if key in guard_section:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
@@ -663,6 +668,36 @@ class AgentGuard:
                                [asdict(f) for f in flags], summary_counts=counts)
         return flags
 
+    def _scan_tunnel_listener(self, tool, args, *, session_tainted=False):
+        if not self.config.enable_tunnel_listener_guard:
+            return []
+        return scan_tunnel_listener_call(tool, args, allow_public_listener_binds=self.config.allow_public_listener_binds,
+                                     session_tainted=session_tainted or self._sql_session_tainted or self._correlator.has_untrusted_taint())
+
+    def scan_tunnel_listener(self, envelope):
+        if not isinstance(envelope, dict) or set(envelope) - {"tool", "tool_name", "args", "arguments", "session_tainted"}:
+            raise ValueError("invalid tunnel listener envelope")
+        tool = envelope.get("tool", envelope.get("tool_name"))
+        args = envelope.get("arguments", envelope.get("args", {}))
+        tainted = envelope.get("session_tainted", False)
+        if (not isinstance(tool, str) or not tool or not isinstance(args, dict) or type(tainted) is not bool
+                or ("tool" in envelope and "tool_name" in envelope and envelope["tool"] != envelope["tool_name"])
+                or ("args" in envelope and "arguments" in envelope and envelope["args"] != envelope["arguments"])):
+            raise ValueError("invalid tunnel listener envelope")
+        flags = self._scan_tunnel_listener(tool, args, session_tainted=tainted)
+        self._track_incident(bool(flags), flags)
+        if self._audit is not None:
+            counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count", "config_tamper_count",
+                                    "cloud_iac_count", "mcp_protocol_count", "delegation_count", "memory_rag_count",
+                                    "unicode_trojan_count", "eval_beacon_count", "sql_db_count", "browser_cdp_count"), 0)
+            counts["crypto_iam_count"] = 0
+            counts["container_runtime_count"] = 0
+            counts["host_persistence_count"] = 0
+            counts["tunnel_listener_count"] = len(flags)
+            self._audit.append("tunnel-preflight", "halt" if flags else "continue",
+                               [asdict(f) for f in flags], summary_counts=counts)
+        return flags
+
     def scan_mcp_call(self, tool_name, arguments, *, session_tainted=False):
         """Inspect before execution; return findings without recording an executed call."""
         tool_flags = self._scan_tool_args(tool_name, arguments)
@@ -679,7 +714,8 @@ class AgentGuard:
         crypto_flags = self._scan_crypto_iam(tool_name, arguments, session_tainted=session_tainted)
         container_flags = self._scan_container_runtime(tool_name, arguments, session_tainted=session_tainted)
         persistence_flags = self._scan_host_persistence(tool_name, arguments, session_tainted=session_tainted)
-        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags, *unicode_flags, *beacon_flags, *sql_flags, *browser_flags, *crypto_flags, *container_flags, *persistence_flags]
+        tunnel_flags = self._scan_tunnel_listener(tool_name, arguments, session_tainted=session_tainted)
+        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags, *unicode_flags, *beacon_flags, *sql_flags, *browser_flags, *crypto_flags, *container_flags, *persistence_flags, *tunnel_flags]
         if self.config.enable_mcp_firewall:
             flags.extend(self._mcp.flags_for(tool_name))
         if self.config.enable_ssrf_guard:
@@ -693,7 +729,7 @@ class AgentGuard:
                                {"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags), "correlation_count": len(correlation_flags),
                                 "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "findings": [asdict(f) for f in flags]},
                                summary_counts={"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags),
-                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags), "memory_rag_count": len(memory_flags), "unicode_trojan_count": len(unicode_flags), "eval_beacon_count": len(beacon_flags), "sql_db_count": len(sql_flags), "browser_cdp_count": len(browser_flags), "crypto_iam_count": len(crypto_flags), "container_runtime_count": len(container_flags), "host_persistence_count": len(persistence_flags)})
+                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags), "memory_rag_count": len(memory_flags), "unicode_trojan_count": len(unicode_flags), "eval_beacon_count": len(beacon_flags), "sql_db_count": len(sql_flags), "browser_cdp_count": len(browser_flags), "crypto_iam_count": len(crypto_flags), "container_runtime_count": len(container_flags), "host_persistence_count": len(persistence_flags), "tunnel_listener_count": len(tunnel_flags)})
         return flags
 
     def scan_session_trace(self, trace):
@@ -718,7 +754,7 @@ class AgentGuard:
         for tool, args, output, untrusted in validated:
             flags.extend(self.scan_mcp_call(tool, args))
             report = self.record(tool, args, output=output, untrusted_output=untrusted)
-            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags, *report.eval_beacon_flags, *report.sql_db_flags, *report.browser_cdp_flags, *report.crypto_iam_flags, *report.container_runtime_flags, *report.host_persistence_flags] if f not in flags)
+            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags, *report.eval_beacon_flags, *report.sql_db_flags, *report.browser_cdp_flags, *report.crypto_iam_flags, *report.container_runtime_flags, *report.host_persistence_flags, *report.tunnel_listener_flags] if f not in flags)
         return flags
 
     def redact_text(self, text: str):
@@ -777,6 +813,7 @@ class AgentGuard:
                      "crypto_iam": [asdict(f) for f in report.crypto_iam_flags],
                      "container_runtime": [asdict(f) for f in report.container_runtime_flags],
                      "host_persistence": [asdict(f) for f in report.host_persistence_flags],
+                     "tunnel_listener": [asdict(f) for f in report.tunnel_listener_flags],
                      "config_tamper_count": len(report.config_tamper_flags),
                      "config_tamper": [asdict(f) for f in report.config_tamper_flags],
                      "danger": [d.category.value for d in report.dangers],
@@ -787,7 +824,7 @@ class AgentGuard:
                                     "correlation_count": len(report.correlation_flags),
                                     "config_tamper_count": len(report.config_tamper_flags),
                                     "cloud_iac_count": len(report.cloud_iac_flags), "mcp_protocol_count": 0,
-                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags), "eval_beacon_count": len(report.eval_beacon_flags), "sql_db_count": len(report.sql_db_flags), "browser_cdp_count": len(report.browser_cdp_flags), "crypto_iam_count": len(report.crypto_iam_flags), "container_runtime_count": len(report.container_runtime_flags), "host_persistence_count": len(report.host_persistence_flags)},
+                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags), "eval_beacon_count": len(report.eval_beacon_flags), "sql_db_count": len(report.sql_db_flags), "browser_cdp_count": len(report.browser_cdp_flags), "crypto_iam_count": len(report.crypto_iam_flags), "container_runtime_count": len(report.container_runtime_flags), "host_persistence_count": len(report.host_persistence_flags), "tunnel_listener_count": len(report.tunnel_listener_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
@@ -977,6 +1014,13 @@ class AgentGuard:
             dangers = [replace(d, args_snippet="[REDACTED:HOST_PERSISTENCE]", matched_pattern="[REDACTED]") for d in dangers]
             if latest.output is not None:
                 redacted_output = "[REDACTED:HOST_PERSISTENCE]"
+        tunnel_flags = self._scan_tunnel_listener(latest.tool, latest.args)
+        if tunnel_flags:
+            action = Action.HALT
+            reasons.append("tunnel listener boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:TUNNEL_LISTENER]", matched_pattern="[REDACTED]") for d in dangers]
+            if latest.output is not None:
+                redacted_output = "[REDACTED:TUNNEL_LISTENER]"
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -1024,6 +1068,7 @@ class AgentGuard:
             crypto_iam_flags=crypto_flags,
             container_runtime_flags=container_flags,
             host_persistence_flags=persistence_flags,
+            tunnel_listener_flags=tunnel_flags,
             redacted_output=redacted_output,
         )
 
@@ -1042,7 +1087,7 @@ class AgentGuard:
                 allowlist_match=None,
             )
         if self._last_report is not None:
-            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or self._last_report.eval_beacon_flags or self._last_report.sql_db_flags or self._last_report.browser_cdp_flags or self._last_report.crypto_iam_flags or self._last_report.container_runtime_flags or self._last_report.host_persistence_flags or is_memory_write_tool(self._calls[-1].tool):
+            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or self._last_report.eval_beacon_flags or self._last_report.sql_db_flags or self._last_report.browser_cdp_flags or self._last_report.crypto_iam_flags or self._last_report.container_runtime_flags or self._last_report.host_persistence_flags or self._last_report.tunnel_listener_flags or is_memory_write_tool(self._calls[-1].tool):
                 return self._last_report
         return self._evaluate(self._calls[-1], correlation_index=self._last_correlation_index)
 

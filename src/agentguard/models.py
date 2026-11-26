@@ -151,6 +151,15 @@ class SupplyChainFlag:
 
 
 @dataclass(frozen=True)
+class MemoryRagFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass(frozen=True)
 class DelegationFlag:
     rule_id: str
     cwe: str
@@ -221,6 +230,7 @@ class AgentReport:
     config_tamper_flags: list[ConfigTamperFlag] = field(default_factory=list)
     cloud_iac_flags: list[CloudIacFlag] = field(default_factory=list)
     delegation_flags: list[DelegationFlag] = field(default_factory=list)
+    memory_rag_flags: list[MemoryRagFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -261,6 +271,7 @@ class AgentReport:
             "config_tamper_flags": [asdict(f) for f in self.config_tamper_flags],
             "cloud_iac_flags": [asdict(f) for f in self.cloud_iac_flags],
             "delegation_flags": [asdict(f) for f in self.delegation_flags],
+            "memory_rag_flags": [asdict(f) for f in self.memory_rag_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

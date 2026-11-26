@@ -105,6 +105,7 @@ if _FASTAPI_AVAILABLE:
         correlation_flags: list[dict[str, Any]] = []
         config_tamper_flags: list[dict[str, Any]] = []
         cloud_iac_flags: list[dict[str, Any]] = []
+        memory_rag_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -132,6 +133,7 @@ def _to_status(guard: AgentGuard) -> Any:
         correlation_flags=[asdict(f) for f in report.correlation_flags],
         config_tamper_flags=[asdict(f) for f in report.config_tamper_flags],
         cloud_iac_flags=[asdict(f) for f in report.cloud_iac_flags],
+        memory_rag_flags=[asdict(f) for f in report.memory_rag_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -152,7 +154,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.5.8",
+        version="0.6.0",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -241,6 +243,29 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid delegation envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/memory/scan")
+    async def scan_memory(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("memory input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_memory_write(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid memory envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.get("/v1/posture")
+    def posture():
+        from agentguard.posture import verify_defense_posture
+
+        # Only administrator-configured paths; never read request-supplied files.
+        return verify_defense_posture(_default_config)
 
     @app.post("/reset")
     def reset(session: str = Query(default="default")):

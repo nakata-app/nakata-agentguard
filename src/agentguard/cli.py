@@ -552,6 +552,49 @@ def cmd_scan_delegation(args):
         sys.exit(2)
 
 
+def cmd_scan_memory(args):
+    from dataclasses import asdict
+
+    from agentguard.guard import AgentGuard, GuardConfig
+    from agentguard.policy_bundle import _unique
+    from agentguard.sarif import export_sarif
+
+    try:
+        with open(args.file, encoding="utf-8") as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError("memory input size limit")
+        flags = AgentGuard(_policy_config(args) or GuardConfig()).scan_memory_write(
+            json.loads(raw, object_pairs_hook=_unique))
+    except (OSError, ValueError, TypeError, RecursionError):
+        print(json.dumps(export_sarif([], error=True) if args.format == "sarif"
+                         else {"ok": False, "error": "invalid memory envelope"}))
+        sys.exit(2)
+    print(json.dumps(export_sarif(flags) if args.format == "sarif"
+                     else {"ok": not flags, "flags": [asdict(f) for f in flags]}, sort_keys=True))
+    if flags:
+        sys.exit(2)
+
+
+def cmd_doctor(args):
+    from agentguard.guard import GuardConfig
+    from agentguard.posture import verify_defense_posture
+
+    try:
+        config = GuardConfig.from_file(args.rules_file) if args.rules_file else GuardConfig()
+        key = os.environ.get(args.audit_hmac_key_env) if args.audit_hmac_key_env else None
+        if args.audit_hmac_key_env and not key:
+            raise ValueError("audit HMAC key unavailable")
+        result = verify_defense_posture(config, args.policy_bundle, args.pins_path, args.audit_log_path,
+                                       policy_hmac_key=_policy_key(args), policy_sha256=args.policy_sha256,
+                                       audit_hmac_key=key)
+    except (OSError, ValueError, TypeError, RecursionError):
+        result = {"status": "FAILED", "checks": [{"check": "configuration", "status": "FAIL"}]}
+    print(json.dumps(result, sort_keys=True))
+    if result["status"] != "HEALTHY":
+        sys.exit(2)
+
+
 def cmd_verify_audit(args: argparse.Namespace) -> None:
     from agentguard.audit_chain import verify_audit_chain
 
@@ -652,6 +695,14 @@ def main() -> None:
     p_delegation.add_argument("--format", choices=("json", "sarif"), default="json")
     p_delegation.add_argument("--workspace-root")
     p_delegation.add_argument("--allow-path", action="append", default=[])
+    p_memory = sub.add_parser("scan-memory", help="scan a durable memory write offline")
+    p_memory.add_argument("file")
+    p_memory.add_argument("--format", choices=("json", "sarif"), default="json")
+    p_doctor = sub.add_parser("doctor", help="verify defense posture offline")
+    p_doctor.add_argument("--rules-file")
+    p_doctor.add_argument("--pins-path", "--mcp-pin-store-path", dest="pins_path")
+    p_doctor.add_argument("--audit-log-path")
+    p_doctor.add_argument("--audit-hmac-key-env")
     p_verify = sub.add_parser("verify-audit", help="verify JSONL audit integrity")
     p_verify.add_argument("file")
     p_verify.add_argument("--hmac-key-env")
@@ -660,7 +711,7 @@ def main() -> None:
     p_export.add_argument("--output", required=True)
     p_export.add_argument("--rules-file")
     p_export.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
-    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation):
+    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_doctor):
         p.add_argument("--policy-bundle")
         p.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
         p.add_argument("--policy-sha256")
@@ -678,6 +729,8 @@ def main() -> None:
         "scan-mcp": cmd_scan_mcp,
         "scan-mcp-protocol": cmd_scan_mcp_protocol,
         "scan-delegation": cmd_scan_delegation,
+        "scan-memory": cmd_scan_memory,
+        "doctor": cmd_doctor,
         "verify-audit": cmd_verify_audit,
         "export-policy": cmd_export_policy,
     }.get(args.command or "", lambda _: (parser.print_help(), sys.exit(1)))(args)

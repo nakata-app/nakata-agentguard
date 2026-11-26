@@ -18,6 +18,7 @@ from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
 from agentguard.detectors.dlp import DlpFinding, SecretDlpScanner
 from agentguard.detectors.mcp_firewall import McpFirewall, McpFlag
 from agentguard.detectors.mcp_protocol_guard import scan_mcp_protocol_message
+from agentguard.detectors.memory_rag_guard import scan_memory_rag_call
 from agentguard.detectors.session_correlator import SessionExfilCorrelator
 from agentguard.detectors.ssrf import SsrfEgressDetector, SsrfFlag
 from agentguard.detectors.subagent_delegation_guard import scan_delegation_call
@@ -38,15 +39,17 @@ from agentguard.models import (
     LoopInfo,
     LoopType,
     McpProtocolFlag,
+    MemoryRagFlag,
     SessionStats,
     SupplyChainFlag,
     ToolArgFlag,
     ToolCall,
 )
 from agentguard.policy_bundle import export_policy_bundle, load_verified_policy_bundle
+from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 
-__version__ = "0.5.8"
+__version__ = "0.6.0"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -67,6 +70,9 @@ __all__ = [
     "CloudIacFlag",
     "McpProtocolFlag",
     "DelegationFlag",
+    "MemoryRagFlag",
+    "scan_memory_rag_call",
+    "verify_defense_posture",
     "scan_delegation_call",
     "scan_mcp_protocol_message",
     "scan_cloud_iac_call",

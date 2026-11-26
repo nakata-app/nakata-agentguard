@@ -15,6 +15,7 @@ from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
 from agentguard.detectors.dlp import SecretDlpScanner
 from agentguard.detectors.mcp_firewall import McpFirewall
 from agentguard.detectors.mcp_protocol_guard import DEFAULT_SCHEMES, scan_mcp_protocol_message, validate_protocol_config
+from agentguard.detectors.memory_rag_guard import is_memory_write_tool, scan_memory_rag_call
 from agentguard.detectors.output import OutputMonitor
 from agentguard.detectors.rate import RateMonitor
 from agentguard.detectors.session_correlator import SessionExfilCorrelator
@@ -100,11 +101,14 @@ class GuardConfig:
     mcp_max_sampling_tokens: int = 4096
     mcp_allowed_resource_schemes: tuple[str, ...] = DEFAULT_SCHEMES
 
+    enable_memory_rag_guard: bool = True
     enable_delegation_guard: bool = True
     max_delegation_depth: int = 4
     max_delegation_fanout: int = 8
 
     def __post_init__(self):
+        if type(self.enable_memory_rag_guard) is not bool:
+            raise ValueError("invalid memory firewall enable flag")
         validate_delegation_config(self.enable_delegation_guard, self.max_delegation_depth, self.max_delegation_fanout)
         if type(self.enable_mcp_protocol_guard) is not bool:
             raise ValueError("invalid MCP protocol enable flag")
@@ -153,7 +157,7 @@ class GuardConfig:
             kwargs["ssrf_allow_hosts"] = hosts
         for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard", "enable_session_correlator",
                     "enable_config_tamper_guard", "allow_control_plane_writes", "enable_cloud_iac_guard",
-                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops"):
+                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard"):
             if key in guard_section:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
@@ -372,6 +376,36 @@ class AgentGuard:
                                [asdict(f) for f in flags], summary_counts=counts)
         return flags
 
+    def _scan_memory(self, tool_name, arguments, *, session_tainted=False):
+        if not self.config.enable_memory_rag_guard:
+            return []
+        return scan_memory_rag_call(tool_name, arguments, session_tainted=session_tainted,
+                                    correlator=self._correlator if self.config.enable_session_correlator else None)
+
+    def scan_memory_write(self, tool_name, arguments=None, *, session_tainted=False):
+        """Preflight durable memory; no persistence or dispatch is performed."""
+        if isinstance(tool_name, dict) and arguments is None:
+            envelope = tool_name
+            if ("tool" in envelope and "tool_name" in envelope and envelope["tool"] != envelope["tool_name"]
+                    or "args" in envelope and "arguments" in envelope and envelope["args"] != envelope["arguments"]):
+                raise ValueError("conflicting memory envelope")
+            taint = envelope.get("session_tainted", False)
+            if type(taint) is not bool:
+                raise ValueError("invalid taint")
+            session_tainted = session_tainted or taint
+            tool_name = envelope.get("tool", envelope.get("tool_name"))
+            arguments = envelope.get("arguments", envelope.get("args"))
+        if not is_memory_write_tool(tool_name) or not isinstance(arguments, dict) or type(session_tainted) is not bool:
+            raise ValueError("invalid memory envelope")
+        flags = self._scan_memory(tool_name, arguments, session_tainted=session_tainted)
+        if self._audit is not None:
+            counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count",
+                                    "config_tamper_count", "cloud_iac_count", "mcp_protocol_count", "delegation_count"), 0)
+            counts["memory_rag_count"] = len(flags)
+            self._audit.append("memory-preflight", "halt" if flags else "continue",
+                               [asdict(f) for f in flags], summary_counts=counts)
+        return flags
+
     def scan_mcp_call(self, tool_name, arguments):
         """Inspect before execution; return findings without recording an executed call."""
         tool_flags = self._scan_tool_args(tool_name, arguments)
@@ -380,7 +414,8 @@ class AgentGuard:
         config_flags = self._scan_config_tamper(tool_name, arguments)
         cloud_flags = self._scan_cloud_iac(tool_name, arguments)
         delegation_flags = self._scan_delegation(tool_name, arguments)
-        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags]
+        memory_flags = self._scan_memory(tool_name, arguments)
+        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags]
         if self.config.enable_mcp_firewall:
             flags.extend(self._mcp.flags_for(tool_name))
         if self.config.enable_ssrf_guard:
@@ -393,7 +428,7 @@ class AgentGuard:
                                {"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags), "correlation_count": len(correlation_flags),
                                 "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "findings": [asdict(f) for f in flags]},
                                summary_counts={"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags),
-                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags)})
+                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags), "memory_rag_count": len(memory_flags)})
         return flags
 
     def scan_session_trace(self, trace):
@@ -468,6 +503,7 @@ class AgentGuard:
                      "cloud_iac_count": len(report.cloud_iac_flags),
                      "cloud_iac": [asdict(f) for f in report.cloud_iac_flags],
                      "delegation": [asdict(f) for f in report.delegation_flags],
+                     "memory_rag": [asdict(f) for f in report.memory_rag_flags],
                      "config_tamper_count": len(report.config_tamper_flags),
                      "config_tamper": [asdict(f) for f in report.config_tamper_flags],
                      "danger": [d.category.value for d in report.dangers],
@@ -478,7 +514,7 @@ class AgentGuard:
                                     "correlation_count": len(report.correlation_flags),
                                     "config_tamper_count": len(report.config_tamper_flags),
                                     "cloud_iac_count": len(report.cloud_iac_flags), "mcp_protocol_count": 0,
-                                    "delegation_count": len(report.delegation_flags)},
+                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
@@ -613,6 +649,11 @@ class AgentGuard:
             action = Action.HALT
             reasons.append("delegation boundary")
             dangers = [replace(d, args_snippet="[REDACTED:DELEGATION]", matched_pattern="[REDACTED]") for d in dangers]
+        memory_rag_flags = self._scan_memory(latest.tool, latest.args)
+        if memory_rag_flags:
+            action = Action.HALT
+            reasons.append("persistent memory boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:MEMORY]", matched_pattern="[REDACTED]") for d in dangers]
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -652,6 +693,7 @@ class AgentGuard:
             config_tamper_flags=config_tamper_flags,
             cloud_iac_flags=cloud_iac_flags,
             delegation_flags=delegation_flags,
+            memory_rag_flags=memory_rag_flags,
             redacted_output=redacted_output,
         )
 
@@ -670,7 +712,7 @@ class AgentGuard:
                 allowlist_match=None,
             )
         if self._last_report is not None:
-            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags:
+            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or is_memory_write_tool(self._calls[-1].tool):
                 return self._last_report
         return self._evaluate(self._calls[-1], correlation_index=self._last_correlation_index)
 

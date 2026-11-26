@@ -130,6 +130,11 @@ def cmd_check(args: argparse.Namespace) -> None:
         print("[agentguard] HALT: supply chain or encoded secret boundary", file=sys.stderr)
         sys.exit(2)
 
+    from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
+    if scan_control_plane_tamper(tool, parsed_args):
+        print("[agentguard] HALT: control plane tamper boundary", file=sys.stderr)
+        sys.exit(2)
+
     from agentguard.detectors.ssrf import SsrfEgressDetector
     if SsrfEgressDetector(getattr(args, "ssrf_allow_host", [])).scan_args(parsed_args):
         print("[agentguard] HALT: SSRF egress boundary", file=sys.stderr)
@@ -400,7 +405,8 @@ def cmd_scan_mcp(args: argparse.Namespace) -> None:
         tools = manifest.get("tools") if isinstance(manifest, dict) else manifest
         guard = AgentGuard(GuardConfig(workspace_root=args.workspace_root, allowed_paths=args.allow_path,
                                        mcp_pins_path=args.pins_path, allowed_registries=args.allow_registry,
-                                       allowed_ssrf_hosts=args.allow_ssrf_host))
+                                       allowed_ssrf_hosts=args.allow_ssrf_host,
+                                       allowed_control_paths=getattr(args, "allow_control_path", [])))
         flags = []
         tool = arguments = None
         if args.session_trace:
@@ -521,6 +527,7 @@ def main() -> None:
     p_mcp.add_argument("--workspace-root")
     p_mcp.add_argument("--allow-path", action="append", default=[])
     p_mcp.add_argument("--allow-registry", action="append", default=[])
+    p_mcp.add_argument("--allow-control-path", action="append", default=[])
     p_mcp.add_argument("--session-trace", action="store_true", help="scan a JSON array or JSONL trace offline")
     p_mcp.add_argument("--allow-ssrf-host", action="append", default=[])
     p_verify = sub.add_parser("verify-audit", help="verify JSONL audit integrity")

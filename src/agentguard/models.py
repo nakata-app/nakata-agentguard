@@ -151,6 +151,16 @@ class SupplyChainFlag:
 
 
 @dataclass(frozen=True)
+class ConfigTamperFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    target_category: str
+    fingerprint: str
+
+
+@dataclass(frozen=True)
 class CorrelationFlag:
     rule_id: str
     cwe: str
@@ -181,6 +191,7 @@ class AgentReport:
     tool_arg_flags: list[ToolArgFlag] = field(default_factory=list)
     supply_chain_flags: list[SupplyChainFlag] = field(default_factory=list)
     correlation_flags: list[CorrelationFlag] = field(default_factory=list)
+    config_tamper_flags: list[ConfigTamperFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -218,6 +229,7 @@ class AgentReport:
             "tool_arg_flags": [asdict(f) for f in self.tool_arg_flags],
             "supply_chain_flags": [asdict(f) for f in self.supply_chain_flags],
             "correlation_flags": [asdict(f) for f in self.correlation_flags],
+            "config_tamper_flags": [asdict(f) for f in self.config_tamper_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

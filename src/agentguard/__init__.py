@@ -13,6 +13,7 @@ Quick start::
 
 from agentguard.allowlist import Allowlist
 from agentguard.audit_chain import TamperEvidentAuditChain, verify_audit_chain
+from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
 from agentguard.detectors.dlp import DlpFinding, SecretDlpScanner
 from agentguard.detectors.mcp_firewall import McpFirewall, McpFlag
 from agentguard.detectors.session_correlator import SessionExfilCorrelator
@@ -25,6 +26,7 @@ from agentguard.models import (
     Action,
     AgentReport,
     BudgetStatus,
+    ConfigTamperFlag,
     CorrelationFlag,
     DangerCategory,
     DangerFlag,
@@ -37,7 +39,7 @@ from agentguard.models import (
 )
 from agentguard.sarif import export_sarif
 
-__version__ = "0.5.4"
+__version__ = "0.5.5"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -54,6 +56,8 @@ __all__ = [
     "ToolArgFlag",
     "SupplyChainFlag",
     "CorrelationFlag",
+    "ConfigTamperFlag",
+    "scan_control_plane_tamper",
     "SessionExfilCorrelator",
     "scan_supply_chain_and_exfil",
     "scan_tool_arguments",

@@ -10,6 +10,7 @@ from typing import Any
 from agentguard.allowlist import Allowlist
 from agentguard.audit_chain import TamperEvidentAuditChain
 from agentguard.detectors import BudgetMonitor, DangerDetector, LoopDetector
+from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
 from agentguard.detectors.dlp import SecretDlpScanner
 from agentguard.detectors.mcp_firewall import McpFirewall
 from agentguard.detectors.output import OutputMonitor
@@ -77,6 +78,9 @@ class GuardConfig:
     enable_supply_chain_guard: bool = True
     allowed_registries: list[str] = field(default_factory=list)
     enable_session_correlator: bool = True
+    enable_config_tamper_guard: bool = True
+    allow_control_plane_writes: bool = False
+    allowed_control_paths: list[str] = field(default_factory=list)
     correlation_window: int = 64
     allowed_ssrf_hosts: list[str] = field(default_factory=list)
 
@@ -120,7 +124,8 @@ class GuardConfig:
             if not isinstance(hosts, list) or not all(isinstance(h, str) for h in hosts):
                 raise ValueError("ssrf_allow_hosts must be a list of strings")
             kwargs["ssrf_allow_hosts"] = hosts
-        for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard", "enable_session_correlator"):
+        for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard", "enable_session_correlator",
+                    "enable_config_tamper_guard", "allow_control_plane_writes"):
             if key in guard_section:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
@@ -139,6 +144,11 @@ class GuardConfig:
             if not isinstance(registries, list) or not all(isinstance(h, str) for h in registries):
                 raise ValueError("allowed_registries must be a list of strings")
             kwargs["allowed_registries"] = registries
+        if "allowed_control_paths" in guard_section:
+            paths = guard_section["allowed_control_paths"]
+            if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+                raise ValueError("allowed_control_paths must be a list of strings")
+            kwargs["allowed_control_paths"] = paths
         if "correlation_window" in guard_section:
             window = guard_section["correlation_window"]
             if type(window) is not int or not 1 <= window <= 256:
@@ -255,6 +265,12 @@ class AgentGuard:
             return []
         return scan_supply_chain_and_exfil(tool_name, arguments, allowed_registries=self.config.allowed_registries)
 
+    def _scan_config_tamper(self, tool, args):
+        if not self.config.enable_config_tamper_guard:
+            return []
+        return scan_control_plane_tamper(tool, args, allow_control_plane_writes=self.config.allow_control_plane_writes,
+                                         allowed_control_paths=self.config.allowed_control_paths)
+
     def _correlate(self, tool, args, *, index=None):
         if not self.config.enable_session_correlator:
             return []
@@ -272,16 +288,17 @@ class AgentGuard:
         tool_flags = self._scan_tool_args(tool_name, arguments)
         supply_flags = self._scan_supply_chain(tool_name, arguments)
         correlation_flags = self._correlate(tool_name, arguments)
-        flags = [*tool_flags, *supply_flags, *correlation_flags, *self._mcp.flags_for(tool_name), *self._ssrf.scan_args(arguments)]
+        config_flags = self._scan_config_tamper(tool_name, arguments)
+        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *self._mcp.flags_for(tool_name), *self._ssrf.scan_args(arguments)]
         if self.config.enable_dlp and self.config.halt_on_secret_egress:
             flags.extend(self._dlp.scan_args(arguments))
         if self._audit is not None:
             key = "mcp-preflight:" + hashlib.sha256(tool_name.encode("utf-8", "surrogatepass")).hexdigest()
             self._audit.append(key, "halt" if flags else "continue",
                                {"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags), "correlation_count": len(correlation_flags),
-                                "findings": [asdict(f) for f in flags]},
+                                "config_tamper_count": len(config_flags), "findings": [asdict(f) for f in flags]},
                                summary_counts={"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags),
-                                               "correlation_count": len(correlation_flags)})
+                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags)})
         return flags
 
     def scan_session_trace(self, trace):
@@ -353,12 +370,15 @@ class AgentGuard:
                      "supply_chain": [asdict(f) for f in report.supply_chain_flags],
                      "correlation_count": len(report.correlation_flags),
                      "correlation": [asdict(f) for f in report.correlation_flags],
+                     "config_tamper_count": len(report.config_tamper_flags),
+                     "config_tamper": [asdict(f) for f in report.config_tamper_flags],
                      "danger": [d.category.value for d in report.dangers],
                      "output": [f.issue.value for f in report.output_flags],
                      "loop": report.loop.loop_type.value if report.loop else None},
                     summary_counts={"tool_arg_count": len(report.tool_arg_flags),
                                     "supply_chain_count": len(report.supply_chain_flags),
-                                    "correlation_count": len(report.correlation_flags)},
+                                    "correlation_count": len(report.correlation_flags),
+                                    "config_tamper_count": len(report.config_tamper_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
@@ -478,6 +498,11 @@ class AgentGuard:
             action = Action.HALT
             reasons.append("cross-call exfiltration boundary")
             dangers = [replace(d, args_snippet="[REDACTED:CORRELATION]", matched_pattern="[REDACTED]") for d in dangers]
+        config_tamper_flags = self._scan_config_tamper(latest.tool, latest.args)
+        if config_tamper_flags:
+            action = Action.HALT
+            reasons.append("control plane tamper boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:CONFIG_TAMPER]", matched_pattern="[REDACTED]") for d in dangers]
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -514,6 +539,7 @@ class AgentGuard:
             tool_arg_flags=tool_arg_flags,
             supply_chain_flags=supply_chain_flags,
             correlation_flags=correlation_flags,
+            config_tamper_flags=config_tamper_flags,
             redacted_output=redacted_output,
         )
 

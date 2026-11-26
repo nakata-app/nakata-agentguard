@@ -316,6 +316,15 @@ class DebuggerPtraceEbpfFlag:
 
 
 @dataclass
+class LogAuditTamperFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -353,6 +362,7 @@ class AgentReport:
     desktop_privacy_gui_flags: list[DesktopPrivacyGuiFlag] = field(default_factory=list)
     archive_symlink_ipc_flags: list[ArchiveSymlinkIpcFlag] = field(default_factory=list)
     debugger_ptrace_ebpf_flags: list[DebuggerPtraceEbpfFlag] = field(default_factory=list)
+    log_audit_tamper_flags: list[LogAuditTamperFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -406,6 +416,7 @@ class AgentReport:
             "desktop_privacy_gui_flags": [asdict(f) for f in self.desktop_privacy_gui_flags],
             "archive_symlink_ipc_flags": [asdict(f) for f in self.archive_symlink_ipc_flags],
             "debugger_ptrace_ebpf_flags": [asdict(f) for f in self.debugger_ptrace_ebpf_flags],
+            "log_audit_tamper_flags": [asdict(f) for f in self.log_audit_tamper_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

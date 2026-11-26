@@ -84,6 +84,8 @@ def _validate_payload(payload):
     names = [*_CORE, "enable_untrusted_output_scan", "allow_destructive_db_ops", "allow_loopback_browser_targets", "allow_public_listener_binds", "allow_untainted_screen_capture", "policy_bundle", "mcp_pin_store", "audit_chain"]
     checks = posture["checks"]
     if isinstance(checks, list) and len(checks) < len(names):
+        names.remove("enable_log_audit_tamper_guard")
+    if isinstance(checks, list) and len(checks) < len(names):
         names.remove("enable_debugger_ptrace_ebpf_guard")
     if isinstance(checks, list) and len(checks) < len(names):
         names.remove("enable_archive_symlink_ipc_guard")

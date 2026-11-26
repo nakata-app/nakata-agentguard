@@ -16,7 +16,7 @@ from agentguard.guard import GuardConfig
 _MAX = 1024 * 1024
 _CORE = ("enable_mcp_firewall", "enable_dlp", "enable_ssrf_guard", "enable_tool_arg_firewall",
          "enable_supply_chain_guard", "enable_session_correlator", "enable_config_tamper_guard",
-         "enable_cloud_iac_guard", "enable_mcp_protocol_guard")
+         "enable_cloud_iac_guard", "enable_mcp_protocol_guard", "enable_delegation_guard")
 
 
 def _canonical(value):
@@ -118,6 +118,9 @@ def _decode_config(data, refuse):
     if refuse is not False and (data["mcp_max_sampling_tokens"] > default.mcp_max_sampling_tokens
                                 or not set(data["mcp_allowed_resource_schemes"]) <= set(default.mcp_allowed_resource_schemes)):
         raise ValueError("weakened MCP protocol defaults")
+    if refuse is not False and (data["max_delegation_depth"] > default.max_delegation_depth
+                                or data["max_delegation_fanout"] > default.max_delegation_fanout):
+        raise ValueError("weakened delegation defaults")
     values = dict(data)
     try:
         values["allowlist"] = Allowlist.from_list(values["allowlist"])

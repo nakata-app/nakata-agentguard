@@ -19,6 +19,11 @@ from agentguard.detectors.output import OutputMonitor
 from agentguard.detectors.rate import RateMonitor
 from agentguard.detectors.session_correlator import SessionExfilCorrelator
 from agentguard.detectors.ssrf import SsrfEgressDetector
+from agentguard.detectors.subagent_delegation_guard import (
+    is_delegation_tool,
+    scan_delegation_call,
+    validate_delegation_config,
+)
 from agentguard.detectors.supply_chain_guard import scan_supply_chain_and_exfil
 from agentguard.detectors.tool_arg_firewall import scan_tool_arguments
 from agentguard.detectors.untrusted_output import UntrustedOutputScanner
@@ -95,7 +100,12 @@ class GuardConfig:
     mcp_max_sampling_tokens: int = 4096
     mcp_allowed_resource_schemes: tuple[str, ...] = DEFAULT_SCHEMES
 
+    enable_delegation_guard: bool = True
+    max_delegation_depth: int = 4
+    max_delegation_fanout: int = 8
+
     def __post_init__(self):
+        validate_delegation_config(self.enable_delegation_guard, self.max_delegation_depth, self.max_delegation_fanout)
         if type(self.enable_mcp_protocol_guard) is not bool:
             raise ValueError("invalid MCP protocol enable flag")
         validate_protocol_config(self.mcp_max_sampling_tokens, self.mcp_allowed_resource_schemes)
@@ -148,7 +158,8 @@ class GuardConfig:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
                 kwargs[key] = guard_section[key]
-        for key in ("enable_mcp_protocol_guard", "mcp_max_sampling_tokens", "mcp_allowed_resource_schemes"):
+        for key in ("enable_mcp_protocol_guard", "mcp_max_sampling_tokens", "mcp_allowed_resource_schemes",
+                    "enable_delegation_guard", "max_delegation_depth", "max_delegation_fanout"):
             if key in guard_section:
                 kwargs[key] = guard_section[key]
         if "cloud_iac_waived_rules" in guard_section:
@@ -334,6 +345,33 @@ class AgentGuard:
                                [asdict(f) for f in flags], summary_counts=counts)
         return flags
 
+    def _scan_delegation(self, tool_name, arguments, *, parent_tainted=False):
+        if not self.config.enable_delegation_guard:
+            return []
+        return scan_delegation_call(tool_name, arguments, parent_config=self.config, parent_tainted=parent_tainted,
+                                    correlator=self._correlator if self.config.enable_session_correlator else None)
+
+    def scan_delegation(self, tool_name, arguments=None, *, parent_tainted=False):
+        """Preflight a delegation envelope; trusted callers supply parent provenance."""
+        if isinstance(tool_name, dict) and arguments is None:
+            envelope = tool_name
+            if ("tool" in envelope and "tool_name" in envelope and envelope["tool"] != envelope["tool_name"]
+                    or "args" in envelope and "arguments" in envelope and envelope["args"] != envelope["arguments"]):
+                raise ValueError("conflicting delegation envelope")
+            tool_name = envelope.get("tool", envelope.get("tool_name"))
+            arguments = envelope.get("arguments", envelope.get("args"))
+            parent_tainted = parent_tainted or envelope.get("parent_tainted", False)
+        if not is_delegation_tool(tool_name) or not isinstance(arguments, dict):
+            raise ValueError("invalid delegation envelope")
+        flags = self._scan_delegation(tool_name, arguments, parent_tainted=parent_tainted)
+        if self._audit is not None:
+            counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count",
+                                    "config_tamper_count", "cloud_iac_count", "mcp_protocol_count"), 0)
+            counts["delegation_count"] = len(flags)
+            self._audit.append("delegation-preflight", "halt" if flags else "continue",
+                               [asdict(f) for f in flags], summary_counts=counts)
+        return flags
+
     def scan_mcp_call(self, tool_name, arguments):
         """Inspect before execution; return findings without recording an executed call."""
         tool_flags = self._scan_tool_args(tool_name, arguments)
@@ -341,7 +379,8 @@ class AgentGuard:
         correlation_flags = self._correlate(tool_name, arguments)
         config_flags = self._scan_config_tamper(tool_name, arguments)
         cloud_flags = self._scan_cloud_iac(tool_name, arguments)
-        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags]
+        delegation_flags = self._scan_delegation(tool_name, arguments)
+        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags]
         if self.config.enable_mcp_firewall:
             flags.extend(self._mcp.flags_for(tool_name))
         if self.config.enable_ssrf_guard:
@@ -354,7 +393,7 @@ class AgentGuard:
                                {"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags), "correlation_count": len(correlation_flags),
                                 "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "findings": [asdict(f) for f in flags]},
                                summary_counts={"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags),
-                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0})
+                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags)})
         return flags
 
     def scan_session_trace(self, trace):
@@ -428,6 +467,7 @@ class AgentGuard:
                      "correlation": [asdict(f) for f in report.correlation_flags],
                      "cloud_iac_count": len(report.cloud_iac_flags),
                      "cloud_iac": [asdict(f) for f in report.cloud_iac_flags],
+                     "delegation": [asdict(f) for f in report.delegation_flags],
                      "config_tamper_count": len(report.config_tamper_flags),
                      "config_tamper": [asdict(f) for f in report.config_tamper_flags],
                      "danger": [d.category.value for d in report.dangers],
@@ -437,7 +477,8 @@ class AgentGuard:
                                     "supply_chain_count": len(report.supply_chain_flags),
                                     "correlation_count": len(report.correlation_flags),
                                     "config_tamper_count": len(report.config_tamper_flags),
-                                    "cloud_iac_count": len(report.cloud_iac_flags), "mcp_protocol_count": 0},
+                                    "cloud_iac_count": len(report.cloud_iac_flags), "mcp_protocol_count": 0,
+                                    "delegation_count": len(report.delegation_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
@@ -567,6 +608,11 @@ class AgentGuard:
             action = Action.HALT
             reasons.append("cloud or cluster policy boundary")
             dangers = [replace(d, args_snippet="[REDACTED:CLOUD_IAC]", matched_pattern="[REDACTED]") for d in dangers]
+        delegation_flags = self._scan_delegation(latest.tool, latest.args)
+        if delegation_flags:
+            action = Action.HALT
+            reasons.append("delegation boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:DELEGATION]", matched_pattern="[REDACTED]") for d in dangers]
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -605,6 +651,7 @@ class AgentGuard:
             correlation_flags=correlation_flags,
             config_tamper_flags=config_tamper_flags,
             cloud_iac_flags=cloud_iac_flags,
+            delegation_flags=delegation_flags,
             redacted_output=redacted_output,
         )
 

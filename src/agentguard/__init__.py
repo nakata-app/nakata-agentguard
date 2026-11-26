@@ -20,6 +20,7 @@ from agentguard.detectors.mcp_firewall import McpFirewall, McpFlag
 from agentguard.detectors.mcp_protocol_guard import scan_mcp_protocol_message
 from agentguard.detectors.session_correlator import SessionExfilCorrelator
 from agentguard.detectors.ssrf import SsrfEgressDetector, SsrfFlag
+from agentguard.detectors.subagent_delegation_guard import scan_delegation_call
 from agentguard.detectors.supply_chain_guard import scan_supply_chain_and_exfil
 from agentguard.detectors.tool_arg_firewall import scan_tool_arguments
 from agentguard.detectors.untrusted_output import UntrustedOutputFlag, UntrustedOutputScanner, wrap_untrusted_data
@@ -33,6 +34,7 @@ from agentguard.models import (
     CorrelationFlag,
     DangerCategory,
     DangerFlag,
+    DelegationFlag,
     LoopInfo,
     LoopType,
     McpProtocolFlag,
@@ -44,7 +46,7 @@ from agentguard.models import (
 from agentguard.policy_bundle import export_policy_bundle, load_verified_policy_bundle
 from agentguard.sarif import export_sarif
 
-__version__ = "0.5.7"
+__version__ = "0.5.8"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -64,6 +66,8 @@ __all__ = [
     "ConfigTamperFlag",
     "CloudIacFlag",
     "McpProtocolFlag",
+    "DelegationFlag",
+    "scan_delegation_call",
     "scan_mcp_protocol_message",
     "scan_cloud_iac_call",
     "export_policy_bundle",

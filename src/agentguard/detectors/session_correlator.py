@@ -211,6 +211,15 @@ class SessionExfilCorrelator:
                                              min(fingerprints, default=_digest(classification)), prior, classification))
         return flags
 
+    def has_untrusted_taint(self):
+        return any(source == "untrusted_external" and 0 < self._index + 1 - i <= self.correlation_window
+                   for i, source, _ in self._events)
+
+    def check_delegation_sensitive(self, arguments):
+        digests = _digests(_strings(arguments), decode=True)
+        return any(source == "sensitive_read" and 0 < self._index + 1 - i <= self.correlation_window
+                   and bool(digests & prior) for i, source, prior in self._events)
+
     def ingest(self, tool, arguments, output=None, *, sensitive=False, untrusted=False):
         self._index += 1
         if output is None:

@@ -527,6 +527,31 @@ def cmd_scan_mcp_protocol(args):
         sys.exit(2)
 
 
+def cmd_scan_delegation(args):
+    from dataclasses import asdict
+
+    from agentguard.guard import AgentGuard, GuardConfig
+    from agentguard.policy_bundle import _unique
+    from agentguard.sarif import export_sarif
+
+    try:
+        with open(args.file, encoding="utf-8") as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError("delegation input size limit")
+        envelope = json.loads(raw, object_pairs_hook=_unique)
+        config = _policy_config(args) or GuardConfig(workspace_root=args.workspace_root, allowed_paths=args.allow_path)
+        flags = AgentGuard(config).scan_delegation(envelope)
+    except (OSError, ValueError, TypeError, RecursionError):
+        print(json.dumps(export_sarif([], error=True) if args.format == "sarif"
+                         else {"ok": False, "error": "invalid delegation envelope"}))
+        sys.exit(2)
+    print(json.dumps(export_sarif(flags) if args.format == "sarif"
+                     else {"ok": not flags, "flags": [asdict(f) for f in flags]}, sort_keys=True))
+    if flags:
+        sys.exit(2)
+
+
 def cmd_verify_audit(args: argparse.Namespace) -> None:
     from agentguard.audit_chain import verify_audit_chain
 
@@ -622,6 +647,11 @@ def main() -> None:
     p_protocol.add_argument("--workspace-root")
     p_protocol.add_argument("--allow-path", action="append", default=[])
     p_protocol.add_argument("--max-sampling-tokens", type=int, default=4096)
+    p_delegation = sub.add_parser("scan-delegation", help="scan a delegation envelope offline")
+    p_delegation.add_argument("file")
+    p_delegation.add_argument("--format", choices=("json", "sarif"), default="json")
+    p_delegation.add_argument("--workspace-root")
+    p_delegation.add_argument("--allow-path", action="append", default=[])
     p_verify = sub.add_parser("verify-audit", help="verify JSONL audit integrity")
     p_verify.add_argument("file")
     p_verify.add_argument("--hmac-key-env")
@@ -630,7 +660,7 @@ def main() -> None:
     p_export.add_argument("--output", required=True)
     p_export.add_argument("--rules-file")
     p_export.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
-    for p in (p_serve, p_check, p_mcp, p_protocol):
+    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation):
         p.add_argument("--policy-bundle")
         p.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
         p.add_argument("--policy-sha256")
@@ -647,6 +677,7 @@ def main() -> None:
         "hooks": cmd_hooks,
         "scan-mcp": cmd_scan_mcp,
         "scan-mcp-protocol": cmd_scan_mcp_protocol,
+        "scan-delegation": cmd_scan_delegation,
         "verify-audit": cmd_verify_audit,
         "export-policy": cmd_export_policy,
     }.get(args.command or "", lambda _: (parser.print_help(), sys.exit(1)))(args)

@@ -166,6 +166,11 @@ def cmd_check(args: argparse.Namespace) -> None:
             print("[agentguard] " + report.action.value.upper() + ": " + report.reason, file=sys.stderr)
         sys.exit({"continue": 0, "warn": 1, "halt": 2}[report.action.value])
 
+    from agentguard.detectors.browser_cdp_guard import scan_browser_cdp_call
+    if scan_browser_cdp_call(tool, parsed_args):
+        print("[agentguard] HALT: browser action boundary", file=sys.stderr)
+        sys.exit(2)
+
     from agentguard.detectors.sql_db_guard import scan_sql_db_call
     if scan_sql_db_call(tool, parsed_args):
         print("[agentguard] HALT: database mutation boundary", file=sys.stderr)
@@ -629,6 +634,30 @@ def cmd_scan_sql(args):
         sys.exit(2)
 
 
+def cmd_scan_browser(args):
+    from dataclasses import asdict
+
+    from agentguard.guard import AgentGuard, GuardConfig
+    from agentguard.policy_bundle import _unique
+    from agentguard.sarif import export_sarif
+
+    try:
+        with open(args.file, encoding="utf-8") as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError("browser input size limit")
+        flags = AgentGuard(_policy_config(args) or GuardConfig()).scan_browser(
+            json.loads(raw, object_pairs_hook=_unique))
+    except (OSError, ValueError, TypeError, RecursionError):
+        print(json.dumps(export_sarif([], error=True) if args.format == "sarif"
+                         else {"ok": False, "error": "invalid browser envelope"}))
+        sys.exit(2)
+    print(json.dumps(export_sarif(flags) if args.format == "sarif"
+                     else {"ok": not flags, "flags": [asdict(f) for f in flags]}, sort_keys=True))
+    if flags:
+        sys.exit(2)
+
+
 def cmd_integrity(args):
     from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
@@ -806,6 +835,9 @@ def main() -> None:
     p_sql = sub.add_parser("scan-sql", help="scan database command offline")
     p_sql.add_argument("file")
     p_sql.add_argument("--format", choices=("json", "sarif"), default="json")
+    p_browser = sub.add_parser("scan-browser", help="scan browser action offline")
+    p_browser.add_argument("file")
+    p_browser.add_argument("--format", choices=("json", "sarif"), default="json")
     p_integrity_export = sub.add_parser("export-integrity")
     p_integrity_export.add_argument("--output", required=True)
     p_integrity_verify = sub.add_parser("verify-integrity")
@@ -836,7 +868,7 @@ def main() -> None:
     p_export.add_argument("--output", required=True)
     p_export.add_argument("--rules-file")
     p_export.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
-    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_doctor):
+    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_browser, p_doctor):
         p.add_argument("--policy-bundle")
         p.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
         p.add_argument("--policy-sha256")
@@ -857,6 +889,7 @@ def main() -> None:
         "scan-memory": cmd_scan_memory,
         "scan-beacon": cmd_scan_beacon,
         "scan-sql": cmd_scan_sql,
+        "scan-browser": cmd_scan_browser,
         "export-integrity": cmd_integrity,
         "verify-integrity": cmd_integrity,
         "doctor": cmd_doctor,

@@ -121,7 +121,8 @@ def _validate_counts(counts):
                                                                   {"tool_arg_count", "supply_chain_count", "correlation_count", "config_tamper_count", "cloud_iac_count", "mcp_protocol_count", "delegation_count", "memory_rag_count"},
                                                                   {"tool_arg_count", "supply_chain_count", "correlation_count", "config_tamper_count", "cloud_iac_count", "mcp_protocol_count", "delegation_count", "memory_rag_count", "unicode_trojan_count"},
                                                                   {"tool_arg_count", "supply_chain_count", "correlation_count", "config_tamper_count", "cloud_iac_count", "mcp_protocol_count", "delegation_count", "memory_rag_count", "unicode_trojan_count", "eval_beacon_count"},
-                                                                  {"tool_arg_count", "supply_chain_count", "correlation_count", "config_tamper_count", "cloud_iac_count", "mcp_protocol_count", "delegation_count", "memory_rag_count", "unicode_trojan_count", "eval_beacon_count", "sql_db_count"})
+                                                                  {"tool_arg_count", "supply_chain_count", "correlation_count", "config_tamper_count", "cloud_iac_count", "mcp_protocol_count", "delegation_count", "memory_rag_count", "unicode_trojan_count", "eval_beacon_count", "sql_db_count"},
+                                                                  {"tool_arg_count", "supply_chain_count", "correlation_count", "config_tamper_count", "cloud_iac_count", "mcp_protocol_count", "delegation_count", "memory_rag_count", "unicode_trojan_count", "eval_beacon_count", "sql_db_count", "browser_cdp_count"})
             or any(type(v) is not int or v < 0 for v in counts.values())):
         raise ValueError("invalid audit summary counts")
 

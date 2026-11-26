@@ -64,7 +64,7 @@ class SsrfEgressDetector:
     def __init__(self, allow_hosts=()):
         self._allow = frozenset(_host(h)[0] for h in allow_hosts)
 
-    def _inspect(self, url):
+    def _inspect(self, url, *, allow_loopback=False):
         try:
             parsed = urlsplit(url)
             if parsed.scheme.lower() not in {"http", "https"}:
@@ -78,6 +78,8 @@ class SsrfEgressDetector:
         # Exact trusted host exception; metadata, schemes and malformed authorities are never exempt.
         if host in _METADATA:
             return SsrfFlag("ssrf_metadata", 9, "Cloud metadata destination")
+        if allow_loopback and (host == "localhost" or host.endswith(".localhost") or (ip is not None and ip.is_loopback)):
+            return None
         if host in self._allow:
             return None
         if host == "localhost" or host.endswith(".localhost") or (
@@ -86,14 +88,14 @@ class SsrfEgressDetector:
             return SsrfFlag("ssrf_nonpublic", 9, "Non-public outbound destination")
         return None
 
-    def scan_args(self, args):
+    def scan_args(self, args, *, allow_loopback=False):
         flags = []
         stack = [args]
         while stack:
             value = stack.pop()
             if isinstance(value, str):
                 for match in _URL.finditer(value):
-                    flag = self._inspect(match.group().rstrip("),.;"))
+                    flag = self._inspect(match.group().rstrip("),.;"), allow_loopback=allow_loopback)
                     if flag is not None:
                         flags.append(flag)
             elif isinstance(value, dict):

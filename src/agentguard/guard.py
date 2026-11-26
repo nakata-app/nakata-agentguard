@@ -14,6 +14,7 @@ from agentguard.detectors.cloud_iac_guard import scan_cloud_iac_call
 from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
 from agentguard.detectors.dlp import SecretDlpScanner
 from agentguard.detectors.mcp_firewall import McpFirewall
+from agentguard.detectors.mcp_protocol_guard import DEFAULT_SCHEMES, scan_mcp_protocol_message, validate_protocol_config
 from agentguard.detectors.output import OutputMonitor
 from agentguard.detectors.rate import RateMonitor
 from agentguard.detectors.session_correlator import SessionExfilCorrelator
@@ -90,6 +91,16 @@ class GuardConfig:
     correlation_window: int = 64
     allowed_ssrf_hosts: list[str] = field(default_factory=list)
 
+    enable_mcp_protocol_guard: bool = True
+    mcp_max_sampling_tokens: int = 4096
+    mcp_allowed_resource_schemes: tuple[str, ...] = DEFAULT_SCHEMES
+
+    def __post_init__(self):
+        if type(self.enable_mcp_protocol_guard) is not bool:
+            raise ValueError("invalid MCP protocol enable flag")
+        validate_protocol_config(self.mcp_max_sampling_tokens, self.mcp_allowed_resource_schemes)
+        self.mcp_allowed_resource_schemes = tuple(self.mcp_allowed_resource_schemes)
+
     @classmethod
     def from_file(cls, path: str) -> GuardConfig:
         """Load a GuardConfig from an agentguard.toml / .json rules file.
@@ -136,6 +147,9 @@ class GuardConfig:
             if key in guard_section:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
+                kwargs[key] = guard_section[key]
+        for key in ("enable_mcp_protocol_guard", "mcp_max_sampling_tokens", "mcp_allowed_resource_schemes"):
+            if key in guard_section:
                 kwargs[key] = guard_section[key]
         if "cloud_iac_waived_rules" in guard_section:
             rules = guard_section["cloud_iac_waived_rules"]
@@ -303,6 +317,23 @@ class AgentGuard:
                                     sensitive=bool(self.config.enable_dlp and output and self._dlp.scan(output)))
         return flags
 
+    def scan_mcp_protocol(self, method, payload=None):
+        """Inspect a non-tool protocol message before forwarding it."""
+        if not self.config.enable_mcp_protocol_guard:
+            return []
+        flags = scan_mcp_protocol_message(
+            method, payload, max_sampling_tokens=self.config.mcp_max_sampling_tokens,
+            allowed_resource_schemes=self.config.mcp_allowed_resource_schemes,
+            workspace_root=self.config.workspace_root, allowed_paths=self.config.allowed_paths,
+        )
+        if self._audit is not None:
+            counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count",
+                                    "config_tamper_count", "cloud_iac_count"), 0)
+            counts["mcp_protocol_count"] = len(flags)
+            self._audit.append("mcp-protocol-preflight", "halt" if flags else "continue",
+                               [asdict(f) for f in flags], summary_counts=counts)
+        return flags
+
     def scan_mcp_call(self, tool_name, arguments):
         """Inspect before execution; return findings without recording an executed call."""
         tool_flags = self._scan_tool_args(tool_name, arguments)
@@ -323,7 +354,7 @@ class AgentGuard:
                                {"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags), "correlation_count": len(correlation_flags),
                                 "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "findings": [asdict(f) for f in flags]},
                                summary_counts={"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags),
-                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags)})
+                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0})
         return flags
 
     def scan_session_trace(self, trace):
@@ -406,7 +437,7 @@ class AgentGuard:
                                     "supply_chain_count": len(report.supply_chain_flags),
                                     "correlation_count": len(report.correlation_flags),
                                     "config_tamper_count": len(report.config_tamper_flags),
-                                    "cloud_iac_count": len(report.cloud_iac_flags)},
+                                    "cloud_iac_count": len(report.cloud_iac_flags), "mcp_protocol_count": 0},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT

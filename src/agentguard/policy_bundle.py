@@ -16,7 +16,7 @@ from agentguard.guard import GuardConfig
 _MAX = 1024 * 1024
 _CORE = ("enable_mcp_firewall", "enable_dlp", "enable_ssrf_guard", "enable_tool_arg_firewall",
          "enable_supply_chain_guard", "enable_session_correlator", "enable_config_tamper_guard",
-         "enable_cloud_iac_guard")
+         "enable_cloud_iac_guard", "enable_mcp_protocol_guard")
 
 
 def _canonical(value):
@@ -65,6 +65,7 @@ def _read(path):
 
 def _config_dict(config):
     result = {f.name: getattr(config, f.name) for f in fields(GuardConfig) if f.name != "allowlist"}
+    result["mcp_allowed_resource_schemes"] = list(result["mcp_allowed_resource_schemes"])
     if result["audit_hmac_key"] is not None:
         raise ValueError("audit secrets must not be embedded in policy bundles")
     if result["rules_file"] is not None:
@@ -87,7 +88,7 @@ def _decode_config(data, refuse):
                 or (e["tool"] is not None and not isinstance(e["tool"], str)) for e in value
             ):
                 raise ValueError("invalid allowlist")
-        elif isinstance(baseline, list):
+        elif isinstance(baseline, (list, tuple)):
             if not isinstance(value, list) or any(not isinstance(v, str) for v in value):
                 raise ValueError("invalid policy list")
         elif baseline is None:
@@ -114,6 +115,9 @@ def _decode_config(data, refuse):
         raise ValueError("weakened core firewall defaults")
     if refuse is not False and (data["allow_destructive_cloud_ops"] or data["cloud_iac_waived_rules"]):
         raise ValueError("weakened cloud policy defaults")
+    if refuse is not False and (data["mcp_max_sampling_tokens"] > default.mcp_max_sampling_tokens
+                                or not set(data["mcp_allowed_resource_schemes"]) <= set(default.mcp_allowed_resource_schemes)):
+        raise ValueError("weakened MCP protocol defaults")
     values = dict(data)
     try:
         values["allowlist"] = Allowlist.from_list(values["allowlist"])

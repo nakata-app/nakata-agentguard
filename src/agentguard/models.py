@@ -151,6 +151,15 @@ class SupplyChainFlag:
 
 
 @dataclass(frozen=True)
+class McpProtocolFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass(frozen=True)
 class CloudIacFlag:
     rule_id: str
     cwe: str

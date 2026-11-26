@@ -18,7 +18,7 @@ from typing import Any
 
 try:
     import uvicorn
-    from fastapi import FastAPI, HTTPException, Query
+    from fastapi import FastAPI, HTTPException, Query, Request
     from pydantic import BaseModel
     _FASTAPI_AVAILABLE = True
 except ImportError:
@@ -152,7 +152,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.5.6",
+        version="0.5.7",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -207,6 +207,23 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
                     flags.extend(f for f in report.correlation_flags if f not in flags)
         except (OSError, ValueError, TypeError):
             raise HTTPException(status_code=422, detail="invalid MCP manifest") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/mcp/protocol/scan")
+    async def scan_mcp_protocol(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("protocol input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            guard = _get_session(session)
+            flags = guard.scan_mcp_protocol(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid MCP protocol message") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/reset")

@@ -13,6 +13,7 @@ from agentguard.models import (
     ConfigTamperFlag,
     CorrelationFlag,
     DangerFlag,
+    McpProtocolFlag,
     SupplyChainFlag,
     ToolArgFlag,
 )
@@ -21,7 +22,7 @@ _SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 
 
 def _rule(finding):
-    if isinstance(finding, (ToolArgFlag, SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag)):
+    if isinstance(finding, (ToolArgFlag, SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag)):
         return finding.rule_id, finding.cwe, finding.description
     if isinstance(finding, McpFlag):
         return "mcp." + finding.rule_id, "CWE-345", "MCP manifest integrity finding"
@@ -41,7 +42,7 @@ def export_sarif(findings, *, artifact_uri=None, error=False):
     if isinstance(findings, AgentReport):
         findings = [*findings.dangers, *findings.mcp_flags, *findings.dlp_flags,
                     *findings.ssrf_flags, *findings.untrusted_output_flags, *findings.tool_arg_flags, *findings.supply_chain_flags, *findings.correlation_flags, *findings.config_tamper_flags, *findings.cloud_iac_flags]
-    elif isinstance(findings, (McpFlag, DlpFinding, SsrfFlag, UntrustedOutputFlag, DangerFlag, ToolArgFlag, SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag)):
+    elif isinstance(findings, (McpFlag, DlpFinding, SsrfFlag, UntrustedOutputFlag, DangerFlag, ToolArgFlag, SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag)):
         findings = [findings]
     rules = {}
     results = []
@@ -53,7 +54,7 @@ def export_sarif(findings, *, artifact_uri=None, error=False):
         }
         result = {"ruleId": rule_id, "level": "error" if finding.severity >= 9 else "warning",
                   "message": {"text": message}}
-        if isinstance(finding, (SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag)):
+        if isinstance(finding, (SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag)):
             result["partialFingerprints"] = {"sha256": finding.fingerprint}
         if isinstance(finding, ConfigTamperFlag):
             result["properties"] = {"targetCategory": finding.target_category}
@@ -70,7 +71,7 @@ def export_sarif(findings, *, artifact_uri=None, error=False):
     for result in results:
         result["ruleIndex"] = indices[result["ruleId"]]
     results.sort(key=lambda r: (r["ruleId"], r["level"], r["message"]["text"]))
-    run = {"tool": {"driver": {"name": "nakata-agentguard", "version": "0.5.6",
+    run = {"tool": {"driver": {"name": "nakata-agentguard", "version": "0.5.7",
                                "rules": [rules[key] for key in ordered]}},
            "results": results}
     if error:

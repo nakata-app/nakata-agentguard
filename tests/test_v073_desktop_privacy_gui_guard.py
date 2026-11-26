@@ -176,7 +176,7 @@ def test_posture_bundle_and_integrity():
     cfg = GuardConfig()
     posture = verify_defense_posture(cfg)
     assert posture["status"] == "HEALTHY"
-    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 29
+    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 30
     assert audit_policy_drift(cfg)["status"] == "PASS"
     assert "enabled:allow_untainted_screen_capture" in audit_policy_drift(GuardConfig(allow_untainted_screen_capture=True))["findings"]
     assert "disabled:enable_desktop_privacy_gui_guard" in audit_policy_drift(GuardConfig(enable_desktop_privacy_gui_guard=False))["findings"]
@@ -192,7 +192,7 @@ def test_posture_bundle_and_integrity():
     assert load_verified_policy_bundle(bundle, hmac_key="dummy").allow_untainted_screen_capture is False
     assert verify_self_integrity(build_self_integrity_manifest())["ok"]
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
-    assert project["version"] == "0.9.2" and project["dependencies"] == []
+    assert project["version"] == "1.0.0" and project["dependencies"] == []
 
 
 def test_cli(tmp_path):

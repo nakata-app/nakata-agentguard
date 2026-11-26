@@ -33,6 +33,7 @@ from agentguard.detectors.memory_rag_guard import scan_memory_rag_call
 from agentguard.detectors.ml_dropper_alias_shadow_guard import scan_ml_dropper_alias_shadow_call
 from agentguard.detectors.proxy_sslkeylog_dns_poison_guard import scan_proxy_sslkeylog_dns_poison_call
 from agentguard.detectors.session_correlator import SessionExfilCorrelator
+from agentguard.detectors.signature_sandbox_confinement_guard import scan_signature_sandbox_confinement_call
 from agentguard.detectors.sql_db_guard import scan_sql_db_call
 from agentguard.detectors.ssrf import SsrfEgressDetector, SsrfFlag
 from agentguard.detectors.subagent_delegation_guard import scan_delegation_call
@@ -67,6 +68,7 @@ from agentguard.models import (
     MlDropperAliasShadowFlag,
     ProxySslkeylogDnsPoisonFlag,
     SessionStats,
+    SignatureSandboxConfinementFlag,
     SupplyChainFlag,
     ToolArgFlag,
     ToolCall,
@@ -78,7 +80,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "0.9.2"
+__version__ = "1.0.0"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -102,6 +104,7 @@ __all__ = [
     "MemoryRagFlag",
     "MlDropperAliasShadowFlag",
     "ProxySslkeylogDnsPoisonFlag",
+    "SignatureSandboxConfinementFlag",
     "scan_memory_rag_call",
     "UnicodeTrojanFlag",
     "scan_unicode_and_terminal",
@@ -127,6 +130,7 @@ __all__ = [
     "scan_git_vcs_credential_hook_call",
     "scan_ml_dropper_alias_shadow_call",
     "scan_proxy_sslkeylog_dns_poison_call",
+    "scan_signature_sandbox_confinement_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",

@@ -108,6 +108,7 @@ if _FASTAPI_AVAILABLE:
         memory_rag_flags: list[dict[str, Any]] = []
         unicode_trojan_flags: list[dict[str, Any]] = []
         eval_beacon_flags: list[dict[str, Any]] = []
+        sql_db_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -138,6 +139,7 @@ def _to_status(guard: AgentGuard) -> Any:
         memory_rag_flags=[asdict(f) for f in report.memory_rag_flags],
         unicode_trojan_flags=[asdict(f) for f in report.unicode_trojan_flags],
         eval_beacon_flags=[asdict(f) for f in report.eval_beacon_flags],
+        sql_db_flags=[asdict(f) for f in report.sql_db_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -145,7 +147,7 @@ def _to_status(guard: AgentGuard) -> Any:
 
 # ── App factory ────────────────────────────────────────────────────────────
 
-def create_app(config: GuardConfig | None = None, webhook_url: str | None = None, *, forensics_hmac_key=None) -> Any:
+def create_app(config: GuardConfig | None = None, webhook_url: str | None = None, *, forensics_hmac_key=None, integrity_hmac_key=None, integrity_sha256=None) -> Any:
     if not _FASTAPI_AVAILABLE:
         raise ImportError("FastAPI not installed. Run: pip install nakata-agentguard[serve]")
 
@@ -158,7 +160,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.6.2",
+        version="0.6.3",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -279,6 +281,40 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid beacon envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/sql/scan")
+    async def scan_sql(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("SQL input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_sql(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid SQL envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/integrity")
+    async def verify_integrity(request: Request):
+        from agentguard.policy_bundle import _unique
+        from agentguard.self_integrity import verify_self_integrity
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("integrity input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            if not isinstance(body, dict):
+                raise ValueError("invalid integrity envelope")
+            return verify_self_integrity(body, hmac_key=integrity_hmac_key, expected_sha256=integrity_sha256)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid integrity envelope") from None
 
     @app.post("/v1/forensics/export")
     def forensics(session: str = Query(default="default")):

@@ -81,14 +81,16 @@ def _validate_payload(payload):
     posture = payload["posture"]
     if not isinstance(posture, dict) or set(posture) != {"status", "checks"}:
         raise ValueError("invalid posture")
-    names = [*_CORE, "enable_untrusted_output_scan", "policy_bundle", "mcp_pin_store", "audit_chain"]
+    names = [*_CORE, "enable_untrusted_output_scan", "allow_destructive_db_ops", "policy_bundle", "mcp_pin_store", "audit_chain"]
     checks = posture["checks"]
+    if isinstance(checks, list) and len(checks) == len(names) - 2:
+        names = [n for n in names if n not in {"enable_sql_db_guard", "allow_destructive_db_ops"}]
     if not isinstance(checks, list) or len(checks) != len(names):
         raise ValueError("invalid posture checks")
     for check, name in zip(checks, names):
         if not isinstance(check, dict) or set(check) != {"check", "status"} or check["check"] != name or check["status"] not in ("PASS", "FAIL", "NOT_SUPPLIED"):
             raise ValueError("invalid posture check")
-        if name.startswith("enable_") and check["status"] == "NOT_SUPPLIED":
+        if (name.startswith("enable_") or name == "allow_destructive_db_ops") and check["status"] == "NOT_SUPPLIED":
             raise ValueError("missing switch")
     status = "FAILED" if any(c["status"] == "FAIL" for c in checks[-3:]) else (
         "DEGRADED" if any(c["status"] == "FAIL" for c in checks) else "HEALTHY")

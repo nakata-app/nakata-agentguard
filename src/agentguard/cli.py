@@ -166,6 +166,11 @@ def cmd_check(args: argparse.Namespace) -> None:
             print("[agentguard] " + report.action.value.upper() + ": " + report.reason, file=sys.stderr)
         sys.exit({"continue": 0, "warn": 1, "halt": 2}[report.action.value])
 
+    from agentguard.detectors.sql_db_guard import scan_sql_db_call
+    if scan_sql_db_call(tool, parsed_args):
+        print("[agentguard] HALT: database mutation boundary", file=sys.stderr)
+        sys.exit(2)
+
     from agentguard.detectors.cloud_iac_guard import scan_cloud_iac_call
     if scan_cloud_iac_call(tool, parsed_args):
         print("[agentguard] HALT: cloud or cluster policy boundary", file=sys.stderr)
@@ -600,6 +605,49 @@ def cmd_scan_beacon(args):
         sys.exit(2)
 
 
+def cmd_scan_sql(args):
+    from dataclasses import asdict
+
+    from agentguard.guard import AgentGuard, GuardConfig
+    from agentguard.policy_bundle import _unique
+    from agentguard.sarif import export_sarif
+
+    try:
+        with open(args.file, encoding="utf-8") as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError("SQL input size limit")
+        flags = AgentGuard(_policy_config(args) or GuardConfig()).scan_sql(
+            json.loads(raw, object_pairs_hook=_unique))
+    except (OSError, ValueError, TypeError, RecursionError):
+        print(json.dumps(export_sarif([], error=True) if args.format == "sarif"
+                         else {"ok": False, "error": "invalid SQL envelope"}))
+        sys.exit(2)
+    print(json.dumps(export_sarif(flags) if args.format == "sarif"
+                     else {"ok": not flags, "flags": [asdict(f) for f in flags]}, sort_keys=True))
+    if flags:
+        sys.exit(2)
+
+
+def cmd_integrity(args):
+    from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
+
+    try:
+        key = os.environ.get(args.hmac_key_env) if args.hmac_key_env else None
+        if args.hmac_key_env and not key:
+            raise ValueError("missing integrity key")
+        if args.command == "export-integrity":
+            manifest = build_self_integrity_manifest(args.root, hmac_key=key, output_path=args.output)
+            result = {"ok": True, "manifest_sha256": manifest["manifest_sha256"], "file_count": len(manifest["files"])}
+        else:
+            result = verify_self_integrity(args.file, args.root, hmac_key=key, expected_sha256=args.sha256)
+    except (OSError, ValueError, TypeError, RecursionError):
+        result = {"ok": False, "error": "integrity operation failed"}
+    print(json.dumps(result, sort_keys=True))
+    if not result["ok"]:
+        sys.exit(2)
+
+
 def cmd_doctor(args):
     from agentguard.guard import GuardConfig
     from agentguard.posture import verify_defense_posture
@@ -755,6 +803,17 @@ def main() -> None:
     p_beacon = sub.add_parser("scan-beacon", help="scan eval and beacon boundaries offline")
     p_beacon.add_argument("file")
     p_beacon.add_argument("--format", choices=("json", "sarif"), default="json")
+    p_sql = sub.add_parser("scan-sql", help="scan database command offline")
+    p_sql.add_argument("file")
+    p_sql.add_argument("--format", choices=("json", "sarif"), default="json")
+    p_integrity_export = sub.add_parser("export-integrity")
+    p_integrity_export.add_argument("--output", required=True)
+    p_integrity_verify = sub.add_parser("verify-integrity")
+    p_integrity_verify.add_argument("file")
+    p_integrity_verify.add_argument("--sha256")
+    for p in (p_integrity_export, p_integrity_verify):
+        p.add_argument("--root")
+        p.add_argument("--hmac-key-env")
     p_doctor = sub.add_parser("doctor", help="verify defense posture offline")
     p_doctor.add_argument("--rules-file")
     p_doctor.add_argument("--pins-path", "--mcp-pin-store-path", dest="pins_path")
@@ -777,7 +836,7 @@ def main() -> None:
     p_export.add_argument("--output", required=True)
     p_export.add_argument("--rules-file")
     p_export.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
-    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_doctor):
+    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_doctor):
         p.add_argument("--policy-bundle")
         p.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
         p.add_argument("--policy-sha256")
@@ -797,6 +856,9 @@ def main() -> None:
         "scan-delegation": cmd_scan_delegation,
         "scan-memory": cmd_scan_memory,
         "scan-beacon": cmd_scan_beacon,
+        "scan-sql": cmd_scan_sql,
+        "export-integrity": cmd_integrity,
+        "verify-integrity": cmd_integrity,
         "doctor": cmd_doctor,
         "verify-audit": cmd_verify_audit,
         "export-policy": cmd_export_policy,

@@ -20,6 +20,7 @@ from agentguard.detectors.memory_rag_guard import is_memory_write_tool, scan_mem
 from agentguard.detectors.output import OutputMonitor
 from agentguard.detectors.rate import RateMonitor
 from agentguard.detectors.session_correlator import SessionExfilCorrelator
+from agentguard.detectors.sql_db_guard import scan_sql_db_call
 from agentguard.detectors.ssrf import SsrfEgressDetector
 from agentguard.detectors.subagent_delegation_guard import (
     is_delegation_tool,
@@ -105,6 +106,8 @@ class GuardConfig:
 
     enable_memory_rag_guard: bool = True
     enable_unicode_trojan_guard: bool = True
+    enable_sql_db_guard: bool = True
+    allow_destructive_db_ops: bool = False
     enable_eval_beacon_guard: bool = True
     allowed_beacon_hosts: tuple[str, ...] = ()
     allowed_webhook_hosts: tuple[str, ...] = ()
@@ -113,6 +116,8 @@ class GuardConfig:
     max_delegation_fanout: int = 8
 
     def __post_init__(self):
+        if type(self.enable_sql_db_guard) is not bool or type(self.allow_destructive_db_ops) is not bool:
+            raise ValueError("invalid database firewall configuration")
         if type(self.enable_eval_beacon_guard) is not bool:
             raise ValueError("invalid eval beacon enable flag")
         self.allowed_beacon_hosts = normalize_hosts(self.allowed_beacon_hosts)
@@ -169,7 +174,7 @@ class GuardConfig:
             kwargs["ssrf_allow_hosts"] = hosts
         for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard", "enable_session_correlator",
                     "enable_config_tamper_guard", "allow_control_plane_writes", "enable_cloud_iac_guard",
-                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard"):
+                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "allow_destructive_db_ops"):
             if key in guard_section:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
@@ -235,6 +240,7 @@ class AgentGuard:
     def __init__(self, config: GuardConfig | None = None) -> None:
         self.config = config or GuardConfig()
         self._calls: list[ToolCall] = []
+        self._sql_session_tainted = False
         self._incident_blocked = 0
         self._incident_cwes: Counter[str] = Counter()
         self._dlp = SecretDlpScanner()
@@ -501,7 +507,34 @@ class AgentGuard:
                                [asdict(f) for f in flags], summary_counts=counts)
         return flags
 
-    def scan_mcp_call(self, tool_name, arguments):
+    def _scan_sql(self, tool, args, *, session_tainted=False):
+        if not self.config.enable_sql_db_guard:
+            return []
+        return scan_sql_db_call(tool, args, allow_destructive_db_ops=self.config.allow_destructive_db_ops,
+                                session_tainted=session_tainted or self._sql_session_tainted or self._correlator.has_untrusted_taint())
+
+    def scan_sql(self, envelope):
+        if not isinstance(envelope, dict) or set(envelope) - {"tool", "tool_name", "args", "arguments", "session_tainted"}:
+            raise ValueError("invalid SQL envelope")
+        tool = envelope.get("tool", envelope.get("tool_name"))
+        args = envelope.get("arguments", envelope.get("args", {}))
+        tainted = envelope.get("session_tainted", False)
+        if (not isinstance(tool, str) or not tool or not isinstance(args, dict) or type(tainted) is not bool
+                or ("tool" in envelope and "tool_name" in envelope and envelope["tool"] != envelope["tool_name"])
+                or ("args" in envelope and "arguments" in envelope and envelope["args"] != envelope["arguments"])):
+            raise ValueError("invalid SQL envelope")
+        flags = self._scan_sql(tool, args, session_tainted=tainted)
+        self._track_incident(bool(flags), flags)
+        if self._audit is not None:
+            counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count", "config_tamper_count",
+                                    "cloud_iac_count", "mcp_protocol_count", "delegation_count", "memory_rag_count",
+                                    "unicode_trojan_count", "eval_beacon_count"), 0)
+            counts["sql_db_count"] = len(flags)
+            self._audit.append("sql-preflight", "halt" if flags else "continue",
+                               [asdict(f) for f in flags], summary_counts=counts)
+        return flags
+
+    def scan_mcp_call(self, tool_name, arguments, *, session_tainted=False):
         """Inspect before execution; return findings without recording an executed call."""
         tool_flags = self._scan_tool_args(tool_name, arguments)
         supply_flags = self._scan_supply_chain(tool_name, arguments)
@@ -512,7 +545,8 @@ class AgentGuard:
         memory_flags = self._scan_memory(tool_name, arguments)
         unicode_flags = self._scan_unicode(tool_name, arguments)
         beacon_flags = self._scan_beacon(tool_name, arguments)
-        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags, *unicode_flags, *beacon_flags]
+        sql_flags = self._scan_sql(tool_name, arguments, session_tainted=session_tainted)
+        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags, *unicode_flags, *beacon_flags, *sql_flags]
         if self.config.enable_mcp_firewall:
             flags.extend(self._mcp.flags_for(tool_name))
         if self.config.enable_ssrf_guard:
@@ -526,7 +560,7 @@ class AgentGuard:
                                {"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags), "correlation_count": len(correlation_flags),
                                 "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "findings": [asdict(f) for f in flags]},
                                summary_counts={"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags),
-                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags), "memory_rag_count": len(memory_flags), "unicode_trojan_count": len(unicode_flags), "eval_beacon_count": len(beacon_flags)})
+                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags), "memory_rag_count": len(memory_flags), "unicode_trojan_count": len(unicode_flags), "eval_beacon_count": len(beacon_flags), "sql_db_count": len(sql_flags)})
         return flags
 
     def scan_session_trace(self, trace):
@@ -551,7 +585,7 @@ class AgentGuard:
         for tool, args, output, untrusted in validated:
             flags.extend(self.scan_mcp_call(tool, args))
             report = self.record(tool, args, output=output, untrusted_output=untrusted)
-            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags, *report.eval_beacon_flags] if f not in flags)
+            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags, *report.eval_beacon_flags, *report.sql_db_flags] if f not in flags)
         return flags
 
     def redact_text(self, text: str):
@@ -571,6 +605,7 @@ class AgentGuard:
         self._calls.append(call)
         self._budget.add(tokens, cost_usd)
         report = self._evaluate(call)
+        self._sql_session_tainted = self._sql_session_tainted or untrusted_output or bool(report.untrusted_output_flags)
         if self.config.enable_session_correlator:
             self._correlator.ingest(tool, args, output,
                                     sensitive=any(f.source == "output" for f in report.dlp_flags),
@@ -604,6 +639,7 @@ class AgentGuard:
                      "memory_rag": [asdict(f) for f in report.memory_rag_flags],
                      "unicode_trojan": [asdict(f) for f in report.unicode_trojan_flags],
                      "eval_beacon": [asdict(f) for f in report.eval_beacon_flags],
+                     "sql_db": [asdict(f) for f in report.sql_db_flags],
                      "config_tamper_count": len(report.config_tamper_flags),
                      "config_tamper": [asdict(f) for f in report.config_tamper_flags],
                      "danger": [d.category.value for d in report.dangers],
@@ -614,7 +650,7 @@ class AgentGuard:
                                     "correlation_count": len(report.correlation_flags),
                                     "config_tamper_count": len(report.config_tamper_flags),
                                     "cloud_iac_count": len(report.cloud_iac_flags), "mcp_protocol_count": 0,
-                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags), "eval_beacon_count": len(report.eval_beacon_flags)},
+                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags), "eval_beacon_count": len(report.eval_beacon_flags), "sql_db_count": len(report.sql_db_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
@@ -773,6 +809,11 @@ class AgentGuard:
             dangers = [replace(d, args_snippet="[REDACTED:BEACON]", matched_pattern="[REDACTED]") for d in dangers]
             if latest.output is not None:
                 redacted_output = "[REDACTED:BEACON]"
+        sql_flags = self._scan_sql(latest.tool, latest.args)
+        if sql_flags:
+            action = Action.HALT
+            reasons.append("database mutation boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:SQL]", matched_pattern="[REDACTED]") for d in dangers]
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -815,6 +856,7 @@ class AgentGuard:
             memory_rag_flags=memory_rag_flags,
             unicode_trojan_flags=unicode_flags,
             eval_beacon_flags=beacon_flags,
+            sql_db_flags=sql_flags,
             redacted_output=redacted_output,
         )
 
@@ -833,7 +875,7 @@ class AgentGuard:
                 allowlist_match=None,
             )
         if self._last_report is not None:
-            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or self._last_report.eval_beacon_flags or is_memory_write_tool(self._calls[-1].tool):
+            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or self._last_report.eval_beacon_flags or self._last_report.sql_db_flags or is_memory_write_tool(self._calls[-1].tool):
                 return self._last_report
         return self._evaluate(self._calls[-1], correlation_index=self._last_correlation_index)
 
@@ -874,6 +916,7 @@ class AgentGuard:
         return {
             "calls": [c.to_dict() for c in self._calls],
             "session_correlator": self._correlator.snapshot(),
+            "sql_session_tainted": self._sql_session_tainted,
             "last_correlation_index": self._last_correlation_index,
             "loop_events": self._loop_events,
             "danger_events": self._danger_events,
@@ -885,6 +928,7 @@ class AgentGuard:
 
     def restore(self, data: dict[str, Any]) -> None:
         self._last_report = None
+        self._sql_session_tainted = data.get("sql_session_tainted", False) is not False
         from agentguard.incident_forensics import validate_incident_counts
 
         blocked = data.get("incident_blocked", 0)
@@ -916,6 +960,7 @@ class AgentGuard:
 
     def reset(self) -> None:
         self._calls.clear()
+        self._sql_session_tainted = False
         self._incident_blocked = 0
         self._incident_cwes.clear()
         self._correlator.reset()

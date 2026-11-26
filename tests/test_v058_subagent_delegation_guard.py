@@ -169,7 +169,7 @@ def test_audit_sarif_record(tmp_path):
     for obj in (flags, flags[0], report):
         run = export_sarif(obj)["runs"][0]
         assert any(r["ruleId"] == PRIV for r in run["results"])
-        assert run["tool"]["driver"]["version"] == "0.6.0"
+        assert run["tool"]["driver"]["version"] == "0.6.1"
 
 
 @pytest.mark.parametrize("fmt", ["json", "sarif"])
@@ -207,4 +207,4 @@ def test_zero_dependencies():
 
     data = tomllib.loads(Path("pyproject.toml").read_text())
     assert data["project"]["dependencies"] == []
-    assert data["project"]["version"] == "0.6.0"
+    assert data["project"]["version"] == "0.6.1"

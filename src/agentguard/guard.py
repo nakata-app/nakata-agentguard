@@ -27,6 +27,7 @@ from agentguard.detectors.subagent_delegation_guard import (
 )
 from agentguard.detectors.supply_chain_guard import scan_supply_chain_and_exfil
 from agentguard.detectors.tool_arg_firewall import scan_tool_arguments
+from agentguard.detectors.unicode_trojan_guard import scan_unicode_and_terminal, strip_dangerous_terminal_escapes
 from agentguard.detectors.untrusted_output import UntrustedOutputScanner
 from agentguard.models import Action, AgentReport, SessionStats, ToolCall
 
@@ -102,11 +103,14 @@ class GuardConfig:
     mcp_allowed_resource_schemes: tuple[str, ...] = DEFAULT_SCHEMES
 
     enable_memory_rag_guard: bool = True
+    enable_unicode_trojan_guard: bool = True
     enable_delegation_guard: bool = True
     max_delegation_depth: int = 4
     max_delegation_fanout: int = 8
 
     def __post_init__(self):
+        if type(self.enable_unicode_trojan_guard) is not bool:
+            raise ValueError("invalid Unicode firewall enable flag")
         if type(self.enable_memory_rag_guard) is not bool:
             raise ValueError("invalid memory firewall enable flag")
         validate_delegation_config(self.enable_delegation_guard, self.max_delegation_depth, self.max_delegation_fanout)
@@ -157,7 +161,7 @@ class GuardConfig:
             kwargs["ssrf_allow_hosts"] = hosts
         for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard", "enable_session_correlator",
                     "enable_config_tamper_guard", "allow_control_plane_writes", "enable_cloud_iac_guard",
-                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard"):
+                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard"):
             if key in guard_section:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
@@ -220,6 +224,8 @@ class AgentGuard:
     def __init__(self, config: GuardConfig | None = None) -> None:
         self.config = config or GuardConfig()
         self._calls: list[ToolCall] = []
+        self._incident_blocked = 0
+        self._incident_cwes: Counter[str] = Counter()
         self._dlp = SecretDlpScanner()
         self._untrusted = UntrustedOutputScanner()
         self._mcp = self._new_mcp()
@@ -325,8 +331,30 @@ class AgentGuard:
             return []
         return self._correlator.check(tool, args, index=index)
 
+    def _scan_unicode(self, tool, args=None, output=None):
+        if not self.config.enable_unicode_trojan_guard:
+            return []
+        return scan_unicode_and_terminal(tool, args, output)
+
+    def _track_incident(self, blocked, flags):
+        if blocked:
+            from agentguard.incident_forensics import incident_counts
+
+            self._incident_blocked += 1
+            self._incident_cwes.update(incident_counts(flags))
+
     def scan_untrusted_output(self, output, *, tool="external"):
         flags = self._untrusted.scan(output) if self.config.enable_untrusted_output_scan else []
+        unicode_flags = self._scan_unicode(tool, output=output)
+        flags.extend(unicode_flags)
+        self._track_incident(bool(unicode_flags), flags)
+        if self._audit is not None and unicode_flags:
+            counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count",
+                                    "config_tamper_count", "cloud_iac_count", "mcp_protocol_count",
+                                    "delegation_count", "memory_rag_count"), 0)
+            counts["unicode_trojan_count"] = len(unicode_flags)
+            self._audit.append("untrusted-output-preflight", "halt", [asdict(f) for f in unicode_flags],
+                               summary_counts=counts)
         if self.config.enable_session_correlator:
             self._correlator.ingest(tool, {}, output, untrusted=True,
                                     sensitive=bool(self.config.enable_dlp and output and self._dlp.scan(output)))
@@ -334,17 +362,23 @@ class AgentGuard:
 
     def scan_mcp_protocol(self, method, payload=None):
         """Inspect a non-tool protocol message before forwarding it."""
-        if not self.config.enable_mcp_protocol_guard:
+        if not self.config.enable_mcp_protocol_guard and not self.config.enable_unicode_trojan_guard:
             return []
         flags = scan_mcp_protocol_message(
             method, payload, max_sampling_tokens=self.config.mcp_max_sampling_tokens,
             allowed_resource_schemes=self.config.mcp_allowed_resource_schemes,
             workspace_root=self.config.workspace_root, allowed_paths=self.config.allowed_paths,
-        )
+        ) if self.config.enable_mcp_protocol_guard else []
+        unicode_flags = self._scan_unicode("mcp", {"method": method, "payload": payload})
+        flags.extend(unicode_flags)
+        self._track_incident(bool(flags), flags)
         if self._audit is not None:
             counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count",
                                     "config_tamper_count", "cloud_iac_count"), 0)
-            counts["mcp_protocol_count"] = len(flags)
+            counts["mcp_protocol_count"] = len(flags) - len(unicode_flags)
+            for name in ("mcp_protocol_count", "delegation_count", "memory_rag_count"):
+                counts.setdefault(name, 0)
+            counts["unicode_trojan_count"] = len(unicode_flags)
             self._audit.append("mcp-protocol-preflight", "halt" if flags else "continue",
                                [asdict(f) for f in flags], summary_counts=counts)
         return flags
@@ -368,10 +402,16 @@ class AgentGuard:
         if not is_delegation_tool(tool_name) or not isinstance(arguments, dict):
             raise ValueError("invalid delegation envelope")
         flags = self._scan_delegation(tool_name, arguments, parent_tainted=parent_tainted)
+        unicode_flags = self._scan_unicode(tool_name, arguments)
+        flags.extend(unicode_flags)
+        self._track_incident(bool(flags), flags)
         if self._audit is not None:
             counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count",
                                     "config_tamper_count", "cloud_iac_count", "mcp_protocol_count"), 0)
-            counts["delegation_count"] = len(flags)
+            counts["delegation_count"] = len(flags) - len(unicode_flags)
+            for name in ("mcp_protocol_count", "delegation_count", "memory_rag_count"):
+                counts.setdefault(name, 0)
+            counts["unicode_trojan_count"] = len(unicode_flags)
             self._audit.append("delegation-preflight", "halt" if flags else "continue",
                                [asdict(f) for f in flags], summary_counts=counts)
         return flags
@@ -398,10 +438,16 @@ class AgentGuard:
         if not is_memory_write_tool(tool_name) or not isinstance(arguments, dict) or type(session_tainted) is not bool:
             raise ValueError("invalid memory envelope")
         flags = self._scan_memory(tool_name, arguments, session_tainted=session_tainted)
+        unicode_flags = self._scan_unicode(tool_name, arguments)
+        flags.extend(unicode_flags)
+        self._track_incident(bool(flags), flags)
         if self._audit is not None:
             counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count",
                                     "config_tamper_count", "cloud_iac_count", "mcp_protocol_count", "delegation_count"), 0)
-            counts["memory_rag_count"] = len(flags)
+            counts["memory_rag_count"] = len(flags) - len(unicode_flags)
+            for name in ("mcp_protocol_count", "delegation_count", "memory_rag_count"):
+                counts.setdefault(name, 0)
+            counts["unicode_trojan_count"] = len(unicode_flags)
             self._audit.append("memory-preflight", "halt" if flags else "continue",
                                [asdict(f) for f in flags], summary_counts=counts)
         return flags
@@ -415,20 +461,22 @@ class AgentGuard:
         cloud_flags = self._scan_cloud_iac(tool_name, arguments)
         delegation_flags = self._scan_delegation(tool_name, arguments)
         memory_flags = self._scan_memory(tool_name, arguments)
-        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags]
+        unicode_flags = self._scan_unicode(tool_name, arguments)
+        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags, *unicode_flags]
         if self.config.enable_mcp_firewall:
             flags.extend(self._mcp.flags_for(tool_name))
         if self.config.enable_ssrf_guard:
             flags.extend(self._ssrf.scan_args(arguments))
         if self.config.enable_dlp and self.config.halt_on_secret_egress:
             flags.extend(self._dlp.scan_args(arguments))
+        self._track_incident(bool(flags), flags)
         if self._audit is not None:
             key = "mcp-preflight:" + hashlib.sha256(tool_name.encode("utf-8", "surrogatepass")).hexdigest()
             self._audit.append(key, "halt" if flags else "continue",
                                {"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags), "correlation_count": len(correlation_flags),
                                 "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "findings": [asdict(f) for f in flags]},
                                summary_counts={"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags),
-                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags), "memory_rag_count": len(memory_flags)})
+                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "mcp_protocol_count": 0, "delegation_count": len(delegation_flags), "memory_rag_count": len(memory_flags), "unicode_trojan_count": len(unicode_flags)})
         return flags
 
     def scan_session_trace(self, trace):
@@ -453,7 +501,7 @@ class AgentGuard:
         for tool, args, output, untrusted in validated:
             flags.extend(self.scan_mcp_call(tool, args))
             report = self.record(tool, args, output=output, untrusted_output=untrusted)
-            flags.extend(f for f in report.correlation_flags if f not in flags)
+            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags] if f not in flags)
         return flags
 
     def redact_text(self, text: str):
@@ -484,7 +532,7 @@ class AgentGuard:
             self._danger_events += 1
         if report.output_flags:
             self._output_events += 1
-        if self.config.enable_dlp and self.config.redact_outputs and output is not None:
+        if report.redacted_output is not None:
             call.output = report.redacted_output
         if self._audit is not None:
             try:
@@ -504,6 +552,7 @@ class AgentGuard:
                      "cloud_iac": [asdict(f) for f in report.cloud_iac_flags],
                      "delegation": [asdict(f) for f in report.delegation_flags],
                      "memory_rag": [asdict(f) for f in report.memory_rag_flags],
+                     "unicode_trojan": [asdict(f) for f in report.unicode_trojan_flags],
                      "config_tamper_count": len(report.config_tamper_flags),
                      "config_tamper": [asdict(f) for f in report.config_tamper_flags],
                      "danger": [d.category.value for d in report.dangers],
@@ -514,11 +563,14 @@ class AgentGuard:
                                     "correlation_count": len(report.correlation_flags),
                                     "config_tamper_count": len(report.config_tamper_flags),
                                     "cloud_iac_count": len(report.cloud_iac_flags), "mcp_protocol_count": 0,
-                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags)},
+                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
                 report.reason += "; audit append failed"
+        from agentguard.sarif import report_findings
+
+        self._track_incident(report.action == Action.HALT, report_findings(report))
         self._last_report = report
         return report
 
@@ -654,6 +706,15 @@ class AgentGuard:
             action = Action.HALT
             reasons.append("persistent memory boundary")
             dangers = [replace(d, args_snippet="[REDACTED:MEMORY]", matched_pattern="[REDACTED]") for d in dangers]
+        unicode_flags = self._scan_unicode(latest.tool, latest.args, latest.output)
+        if unicode_flags:
+            action = Action.HALT
+            reasons.append("Unicode or terminal control boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:UNICODE]", matched_pattern="[REDACTED]") for d in dangers]
+            if latest.output is not None:
+                cleaned = strip_dangerous_terminal_escapes(latest.output)
+                if cleaned != latest.output:
+                    redacted_output = self._dlp.redact(cleaned)[0]
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -694,6 +755,7 @@ class AgentGuard:
             cloud_iac_flags=cloud_iac_flags,
             delegation_flags=delegation_flags,
             memory_rag_flags=memory_rag_flags,
+            unicode_trojan_flags=unicode_flags,
             redacted_output=redacted_output,
         )
 
@@ -712,7 +774,7 @@ class AgentGuard:
                 allowlist_match=None,
             )
         if self._last_report is not None:
-            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or is_memory_write_tool(self._calls[-1].tool):
+            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or is_memory_write_tool(self._calls[-1].tool):
                 return self._last_report
         return self._evaluate(self._calls[-1], correlation_index=self._last_correlation_index)
 
@@ -757,11 +819,20 @@ class AgentGuard:
             "loop_events": self._loop_events,
             "danger_events": self._danger_events,
             "output_events": self._output_events,
+            "incident_blocked": self._incident_blocked,
+            "incident_cwes": dict(self._incident_cwes),
             "session_start": self._session_start,
         }
 
     def restore(self, data: dict[str, Any]) -> None:
         self._last_report = None
+        from agentguard.incident_forensics import validate_incident_counts
+
+        blocked = data.get("incident_blocked", 0)
+        counts = data.get("incident_cwes", {})
+        validate_incident_counts(blocked, counts)
+        self._incident_blocked = blocked
+        self._incident_cwes = Counter(counts)
         self._mcp = self._new_mcp()
         self._correlator.reset()
         if "session_correlator" in data and self.config.enable_session_correlator:
@@ -786,6 +857,8 @@ class AgentGuard:
 
     def reset(self) -> None:
         self._calls.clear()
+        self._incident_blocked = 0
+        self._incident_cwes.clear()
         self._correlator.reset()
         self._last_correlation_index = 0
         self._last_report = None

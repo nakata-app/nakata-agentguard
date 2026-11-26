@@ -106,6 +106,7 @@ if _FASTAPI_AVAILABLE:
         config_tamper_flags: list[dict[str, Any]] = []
         cloud_iac_flags: list[dict[str, Any]] = []
         memory_rag_flags: list[dict[str, Any]] = []
+        unicode_trojan_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -134,6 +135,7 @@ def _to_status(guard: AgentGuard) -> Any:
         config_tamper_flags=[asdict(f) for f in report.config_tamper_flags],
         cloud_iac_flags=[asdict(f) for f in report.cloud_iac_flags],
         memory_rag_flags=[asdict(f) for f in report.memory_rag_flags],
+        unicode_trojan_flags=[asdict(f) for f in report.unicode_trojan_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -141,7 +143,7 @@ def _to_status(guard: AgentGuard) -> Any:
 
 # ── App factory ────────────────────────────────────────────────────────────
 
-def create_app(config: GuardConfig | None = None, webhook_url: str | None = None) -> Any:
+def create_app(config: GuardConfig | None = None, webhook_url: str | None = None, *, forensics_hmac_key=None) -> Any:
     if not _FASTAPI_AVAILABLE:
         raise ImportError("FastAPI not installed. Run: pip install nakata-agentguard[serve]")
 
@@ -154,7 +156,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.6.0",
+        version="0.6.1",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -259,6 +261,20 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid memory envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/forensics/export")
+    def forensics(session: str = Query(default="default")):
+        from fastapi.responses import Response
+
+        from agentguard.audit_chain import _canonical
+        from agentguard.incident_forensics import build_forensic_bundle
+
+        try:
+            bundle = build_forensic_bundle(_get_session(session), hmac_key=forensics_hmac_key)
+        except (OSError, ValueError, TypeError):
+            raise HTTPException(status_code=422, detail="forensics export refused") from None
+        return Response(_canonical(bundle) + b"\n", media_type="application/json",
+                        headers={"Cache-Control": "no-store", "Content-Disposition": "attachment; filename=incident.json"})
 
     @app.get("/v1/posture")
     def posture():

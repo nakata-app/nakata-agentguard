@@ -24,8 +24,10 @@ from agentguard.detectors.ssrf import SsrfEgressDetector, SsrfFlag
 from agentguard.detectors.subagent_delegation_guard import scan_delegation_call
 from agentguard.detectors.supply_chain_guard import scan_supply_chain_and_exfil
 from agentguard.detectors.tool_arg_firewall import scan_tool_arguments
+from agentguard.detectors.unicode_trojan_guard import scan_unicode_and_terminal, strip_dangerous_terminal_escapes
 from agentguard.detectors.untrusted_output import UntrustedOutputFlag, UntrustedOutputScanner, wrap_untrusted_data
 from agentguard.guard import AgentGuard, GuardConfig
+from agentguard.incident_forensics import export_forensic_bundle, verify_forensic_bundle
 from agentguard.models import (
     Action,
     AgentReport,
@@ -44,12 +46,13 @@ from agentguard.models import (
     SupplyChainFlag,
     ToolArgFlag,
     ToolCall,
+    UnicodeTrojanFlag,
 )
 from agentguard.policy_bundle import export_policy_bundle, load_verified_policy_bundle
 from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -72,6 +75,11 @@ __all__ = [
     "DelegationFlag",
     "MemoryRagFlag",
     "scan_memory_rag_call",
+    "UnicodeTrojanFlag",
+    "scan_unicode_and_terminal",
+    "strip_dangerous_terminal_escapes",
+    "export_forensic_bundle",
+    "verify_forensic_bundle",
     "verify_defense_posture",
     "scan_delegation_call",
     "scan_mcp_protocol_message",

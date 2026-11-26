@@ -18,13 +18,14 @@ from agentguard.models import (
     MemoryRagFlag,
     SupplyChainFlag,
     ToolArgFlag,
+    UnicodeTrojanFlag,
 )
 
 _SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 
 
 def _rule(finding):
-    if isinstance(finding, (ToolArgFlag, SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag, DelegationFlag, MemoryRagFlag)):
+    if isinstance(finding, (ToolArgFlag, SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag, DelegationFlag, MemoryRagFlag, UnicodeTrojanFlag)):
         return finding.rule_id, finding.cwe, finding.description
     if isinstance(finding, McpFlag):
         return "mcp." + finding.rule_id, "CWE-345", "MCP manifest integrity finding"
@@ -39,12 +40,19 @@ def _rule(finding):
     raise TypeError("unsupported SARIF finding")
 
 
+def report_findings(findings):
+    return [*findings.dangers, *findings.mcp_flags, *findings.dlp_flags,
+            *findings.ssrf_flags, *findings.untrusted_output_flags, *findings.tool_arg_flags,
+            *findings.supply_chain_flags, *findings.correlation_flags, *findings.config_tamper_flags,
+            *findings.cloud_iac_flags, *findings.delegation_flags, *findings.memory_rag_flags,
+            *findings.unicode_trojan_flags]
+
+
 def export_sarif(findings, *, artifact_uri=None, error=False):
     """Export a report, individual finding, or iterable; never include raw arguments."""
     if isinstance(findings, AgentReport):
-        findings = [*findings.dangers, *findings.mcp_flags, *findings.dlp_flags,
-                    *findings.ssrf_flags, *findings.untrusted_output_flags, *findings.tool_arg_flags, *findings.supply_chain_flags, *findings.correlation_flags, *findings.config_tamper_flags, *findings.cloud_iac_flags, *findings.delegation_flags, *findings.memory_rag_flags]
-    elif isinstance(findings, (McpFlag, DlpFinding, SsrfFlag, UntrustedOutputFlag, DangerFlag, ToolArgFlag, SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag, DelegationFlag, MemoryRagFlag)):
+        findings = report_findings(findings)
+    elif isinstance(findings, (McpFlag, DlpFinding, SsrfFlag, UntrustedOutputFlag, DangerFlag, ToolArgFlag, SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag, DelegationFlag, MemoryRagFlag, UnicodeTrojanFlag)):
         findings = [findings]
     rules = {}
     results = []
@@ -56,7 +64,7 @@ def export_sarif(findings, *, artifact_uri=None, error=False):
         }
         result = {"ruleId": rule_id, "level": "error" if finding.severity >= 9 else "warning",
                   "message": {"text": message}}
-        if isinstance(finding, (SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag, DelegationFlag, MemoryRagFlag)):
+        if isinstance(finding, (SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag, DelegationFlag, MemoryRagFlag, UnicodeTrojanFlag)):
             result["partialFingerprints"] = {"sha256": finding.fingerprint}
         if isinstance(finding, ConfigTamperFlag):
             result["properties"] = {"targetCategory": finding.target_category}
@@ -73,7 +81,7 @@ def export_sarif(findings, *, artifact_uri=None, error=False):
     for result in results:
         result["ruleIndex"] = indices[result["ruleId"]]
     results.sort(key=lambda r: (r["ruleId"], r["level"], r["message"]["text"]))
-    run = {"tool": {"driver": {"name": "nakata-agentguard", "version": "0.6.0",
+    run = {"tool": {"driver": {"name": "nakata-agentguard", "version": "0.6.1",
                                "rules": [rules[key] for key in ordered]}},
            "results": results}
     if error:

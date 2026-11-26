@@ -1,0 +1,139 @@
+"""Strictly projected incident metadata, canonical integrity and private export."""
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import re
+from collections import Counter
+
+from agentguard.audit_chain import _canonical, _digest, _key, _mac, _open, _unique, verify_audit_chain
+from agentguard.detectors.dlp import SecretDlpScanner
+from agentguard.posture import verify_defense_posture
+
+_HEX = re.compile(r"[0-9a-f]{64}")
+_CWE = re.compile(r"CWE-[1-9][0-9]{0,4}")
+_SCHEMA = "agentguard-forensics-v1"
+
+
+def redact_secrets(value):
+    """Redact every projected string, including dictionary keys."""
+    if isinstance(value, str):
+        return SecretDlpScanner().redact(value)[0]
+    if isinstance(value, dict):
+        return {redact_secrets(k): redact_secrets(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact_secrets(v) for v in value]
+    return value
+
+
+def incident_counts(flags):
+    from agentguard.sarif import _rule
+
+    counts = Counter()
+    for flag in flags:
+        try:
+            _, cwe, _ = _rule(flag)
+        except TypeError:
+            continue
+        if _CWE.fullmatch(cwe):
+            counts[cwe] += 1
+    return counts
+
+
+def build_forensic_bundle(guard, *, hmac_key=None):
+    """No raw calls, outputs, paths, user labels, or reasons enter the bundle."""
+    posture = verify_defense_posture(guard.config)
+    audit = {"status": "NOT_SUPPLIED", "entries": 0, "head": None}
+    if guard.config.audit_log_path is not None:
+        ok, count, head, _ = verify_audit_chain(guard.config.audit_log_path, guard.config.audit_hmac_key)
+        if not ok:
+            raise ValueError("audit chain verification failed")
+        audit = {"status": "PASS", "entries": count, "head": head}
+    payload = redact_secrets({"schema": _SCHEMA, "blocked_events": guard._incident_blocked,
+                              "cwe_breakdown": dict(guard._incident_cwes), "posture": posture, "audit_chain": audit})
+    _validate_payload(payload)
+    digest = _digest(payload)
+    result = {"payload": payload, "sha256": digest}
+    key = _key(hmac_key)
+    if key is not None:
+        result["hmac_sha256"] = _mac(key, digest)
+    return result
+
+
+def validate_incident_counts(blocked, counts):
+    if type(blocked) is not int or blocked < 0:
+        raise ValueError("invalid incident count")
+    if not isinstance(counts, dict) or any(not isinstance(k, str) or not _CWE.fullmatch(k) or type(v) is not int or v <= 0 for k, v in counts.items()):
+        raise ValueError("invalid CWE counts")
+    if not blocked and counts:
+        raise ValueError("inconsistent incident count")
+
+
+def _validate_payload(payload):
+    if not isinstance(payload, dict) or set(payload) != {"schema", "blocked_events", "cwe_breakdown", "posture", "audit_chain"}:
+        raise ValueError("invalid forensic payload")
+    if payload["schema"] != _SCHEMA:
+        raise ValueError("invalid schema")
+    validate_incident_counts(payload["blocked_events"], payload["cwe_breakdown"])
+    from agentguard.policy_bundle import _CORE
+
+    posture = payload["posture"]
+    if not isinstance(posture, dict) or set(posture) != {"status", "checks"}:
+        raise ValueError("invalid posture")
+    names = [*_CORE, "enable_untrusted_output_scan", "policy_bundle", "mcp_pin_store", "audit_chain"]
+    checks = posture["checks"]
+    if not isinstance(checks, list) or len(checks) != len(names):
+        raise ValueError("invalid posture checks")
+    for check, name in zip(checks, names):
+        if not isinstance(check, dict) or set(check) != {"check", "status"} or check["check"] != name or check["status"] not in ("PASS", "FAIL", "NOT_SUPPLIED"):
+            raise ValueError("invalid posture check")
+        if name.startswith("enable_") and check["status"] == "NOT_SUPPLIED":
+            raise ValueError("missing switch")
+    status = "FAILED" if any(c["status"] == "FAIL" for c in checks[-3:]) else (
+        "DEGRADED" if any(c["status"] == "FAIL" for c in checks) else "HEALTHY")
+    if posture["status"] != status:
+        raise ValueError("inconsistent posture")
+    audit = payload["audit_chain"]
+    if not isinstance(audit, dict) or set(audit) != {"status", "entries", "head"} or type(audit["entries"]) is not int or audit["entries"] < 0:
+        raise ValueError("invalid audit summary")
+    if audit["status"] == "PASS":
+        if not isinstance(audit["head"], str) or not _HEX.fullmatch(audit["head"]) or checks[-1]["status"] != "PASS":
+            raise ValueError("invalid audit head")
+    elif audit != {"status": "NOT_SUPPLIED", "entries": 0, "head": None} or checks[-1]["status"] != "NOT_SUPPLIED":
+        raise ValueError("invalid audit state")
+
+
+def export_forensic_bundle(guard, output_path, *, hmac_key=None):
+    bundle = build_forensic_bundle(guard, hmac_key=hmac_key)
+    fd = os.open(output_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        stream.write(_canonical(bundle) + b"\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    return bundle
+
+
+def verify_forensic_bundle(path, *, hmac_key=None, expected_sha256=None):
+    """Return False for malformed, unauthenticated, or tampered reports."""
+    try:
+        with _open(path) as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            return False
+        data = json.loads(raw, object_pairs_hook=_unique)
+        if not isinstance(data, dict) or set(data) not in ({"payload", "sha256"}, {"payload", "sha256", "hmac_sha256"}) or raw != _canonical(data) + b"\n":
+            return False
+        _validate_payload(data["payload"])
+        digest = _digest(data["payload"])
+        if not hmac.compare_digest(data["sha256"], digest):
+            return False
+        if expected_sha256 is not None and not hmac.compare_digest(expected_sha256, digest):
+            return False
+        key = _key(hmac_key)
+        if key is None:
+            return "hmac_sha256" not in data
+        return "hmac_sha256" in data and hmac.compare_digest(data["hmac_sha256"], _mac(key, digest))
+    except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+        return False

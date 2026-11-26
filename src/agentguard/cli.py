@@ -608,6 +608,36 @@ def cmd_verify_audit(args: argparse.Namespace) -> None:
         sys.exit(2)
 
 
+def cmd_forensics(args):
+    from agentguard.incident_forensics import export_forensic_bundle, verify_forensic_bundle
+
+    try:
+        key = os.environ.get(args.hmac_key_env) if args.hmac_key_env else None
+        if args.hmac_key_env and not key:
+            raise ValueError("missing HMAC key")
+        if args.command == "verify-forensics":
+            if not verify_forensic_bundle(args.file, hmac_key=key, expected_sha256=args.sha256):
+                raise ValueError("verification failed")
+            result = {"ok": True}
+        else:
+            from agentguard.guard import AgentGuard, GuardConfig
+
+            config = GuardConfig.from_file(args.rules_file) if args.rules_file else GuardConfig()
+            guard = AgentGuard(config)
+            if args.trace:
+                from agentguard.policy_bundle import _unique
+
+                with open(args.trace, "rb") as stream:
+                    trace = json.loads(stream.read(1048577), object_pairs_hook=_unique)
+                guard.scan_session_trace(trace)
+            bundle = export_forensic_bundle(guard, args.output, hmac_key=key)
+            result = {"ok": True, "sha256": bundle["sha256"]}
+    except (OSError, ValueError, TypeError, RecursionError):
+        print(json.dumps({"ok": False, "error": "forensics operation refused"}))
+        sys.exit(2)
+    print(json.dumps(result, sort_keys=True))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="agentguard", description="Agent safety monitor")
     sub = parser.add_subparsers(dest="command")
@@ -707,6 +737,15 @@ def main() -> None:
     p_verify.add_argument("file")
     p_verify.add_argument("--hmac-key-env")
 
+    p_forensics = sub.add_parser("export-forensics", help="export redacted incident metadata offline")
+    p_forensics.add_argument("--output", required=True)
+    p_forensics.add_argument("--trace")
+    p_forensics.add_argument("--rules-file")
+    p_forensics.add_argument("--hmac-key-env")
+    p_verify_forensics = sub.add_parser("verify-forensics", help="verify private forensic bundle")
+    p_verify_forensics.add_argument("file")
+    p_verify_forensics.add_argument("--hmac-key-env")
+    p_verify_forensics.add_argument("--sha256")
     p_export = sub.add_parser("export-policy", help="export a canonical policy bundle")
     p_export.add_argument("--output", required=True)
     p_export.add_argument("--rules-file")
@@ -733,4 +772,6 @@ def main() -> None:
         "doctor": cmd_doctor,
         "verify-audit": cmd_verify_audit,
         "export-policy": cmd_export_policy,
+        "export-forensics": cmd_forensics,
+        "verify-forensics": cmd_forensics,
     }.get(args.command or "", lambda _: (parser.print_help(), sys.exit(1)))(args)

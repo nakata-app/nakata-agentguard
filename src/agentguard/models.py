@@ -253,6 +253,15 @@ class CryptoIamFlag:
 
 
 @dataclass
+class ContainerRuntimeFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -282,6 +291,7 @@ class AgentReport:
     sql_db_flags: list[SqlDbFlag] = field(default_factory=list)
     browser_cdp_flags: list[BrowserCdpFlag] = field(default_factory=list)
     crypto_iam_flags: list[CryptoIamFlag] = field(default_factory=list)
+    container_runtime_flags: list[ContainerRuntimeFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -328,6 +338,7 @@ class AgentReport:
             "sql_db_flags": [asdict(f) for f in self.sql_db_flags],
             "browser_cdp_flags": [asdict(f) for f in self.browser_cdp_flags],
             "crypto_iam_flags": [asdict(f) for f in self.crypto_iam_flags],
+            "container_runtime_flags": [asdict(f) for f in self.container_runtime_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

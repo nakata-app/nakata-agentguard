@@ -83,11 +83,13 @@ def _validate_payload(payload):
         raise ValueError("invalid posture")
     names = [*_CORE, "enable_untrusted_output_scan", "allow_destructive_db_ops", "allow_loopback_browser_targets", "policy_bundle", "mcp_pin_store", "audit_chain"]
     checks = posture["checks"]
-    if isinstance(checks, list) and len(checks) in {len(names) - 1, len(names) - 3, len(names) - 5}:
-        omitted = {"enable_crypto_signing_iam_guard"}
-        if len(checks) <= len(names) - 3:
+    if isinstance(checks, list) and len(checks) in {len(names) - 1, len(names) - 2, len(names) - 4, len(names) - 6}:
+        omitted = {"enable_container_runtime_guard"}
+        if len(checks) <= len(names) - 2:
+            omitted.add("enable_crypto_signing_iam_guard")
+        if len(checks) <= len(names) - 4:
             omitted.update({"enable_browser_cdp_guard", "allow_loopback_browser_targets"})
-        if len(checks) == len(names) - 5:
+        if len(checks) == len(names) - 6:
             omitted.update({"enable_sql_db_guard", "allow_destructive_db_ops"})
         names = [n for n in names if n not in omitted]
     if not isinstance(checks, list) or len(checks) != len(names):

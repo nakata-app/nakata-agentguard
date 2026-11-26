@@ -16,6 +16,7 @@ from agentguard.audit_chain import TamperEvidentAuditChain, verify_audit_chain
 from agentguard.detectors.browser_cdp_guard import scan_browser_cdp_call
 from agentguard.detectors.cloud_iac_guard import scan_cloud_iac_call
 from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
+from agentguard.detectors.container_runtime_guard import scan_container_runtime_call
 from agentguard.detectors.crypto_signing_iam_guard import scan_crypto_signing_iam_call
 from agentguard.detectors.dlp import DlpFinding, SecretDlpScanner
 from agentguard.detectors.eval_beacon_guard import scan_eval_and_beacon
@@ -57,7 +58,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "0.6.5"
+__version__ = "0.6.6"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -86,6 +87,7 @@ __all__ = [
     "scan_sql_db_call",
     "scan_browser_cdp_call",
     "scan_crypto_signing_iam_call",
+    "scan_container_runtime_call",
     "build_self_integrity_manifest",
     "verify_self_integrity",
     "strip_dangerous_terminal_escapes",

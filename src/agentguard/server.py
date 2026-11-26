@@ -111,6 +111,7 @@ if _FASTAPI_AVAILABLE:
         sql_db_flags: list[dict[str, Any]] = []
         browser_cdp_flags: list[dict[str, Any]] = []
         crypto_iam_flags: list[dict[str, Any]] = []
+        container_runtime_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -144,6 +145,7 @@ def _to_status(guard: AgentGuard) -> Any:
         sql_db_flags=[asdict(f) for f in report.sql_db_flags],
         browser_cdp_flags=[asdict(f) for f in report.browser_cdp_flags],
         crypto_iam_flags=[asdict(f) for f in report.crypto_iam_flags],
+        container_runtime_flags=[asdict(f) for f in report.container_runtime_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -164,7 +166,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="0.6.5",
+        version="0.6.6",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -332,6 +334,22 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             flags = _get_session(session).scan_crypto_iam(body)
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid crypto IAM envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/container/scan")
+    async def scan_container_runtime(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("container runtime input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_container_runtime(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid container runtime envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/v1/integrity")

@@ -343,6 +343,15 @@ class GitVcsCredentialHookFlag:
 
 
 @dataclass
+class MlDropperAliasShadowFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -383,6 +392,7 @@ class AgentReport:
     log_audit_tamper_flags: list[LogAuditTamperFlag] = field(default_factory=list)
     imds_kubelet_lateral_flags: list[ImdsKubeletLateralFlag] = field(default_factory=list)
     git_vcs_credential_hook_flags: list[GitVcsCredentialHookFlag] = field(default_factory=list)
+    ml_dropper_alias_shadow_flags: list[MlDropperAliasShadowFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -439,6 +449,7 @@ class AgentReport:
             "log_audit_tamper_flags": [asdict(f) for f in self.log_audit_tamper_flags],
             "imds_kubelet_lateral_flags": [asdict(f) for f in self.imds_kubelet_lateral_flags],
             "git_vcs_credential_hook_flags": [asdict(f) for f in self.git_vcs_credential_hook_flags],
+            "ml_dropper_alias_shadow_flags": [asdict(f) for f in self.ml_dropper_alias_shadow_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

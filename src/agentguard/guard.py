@@ -10,6 +10,7 @@ from typing import Any
 from agentguard.allowlist import Allowlist
 from agentguard.audit_chain import TamperEvidentAuditChain
 from agentguard.detectors import BudgetMonitor, DangerDetector, LoopDetector
+from agentguard.detectors.cloud_iac_guard import scan_cloud_iac_call
 from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
 from agentguard.detectors.dlp import SecretDlpScanner
 from agentguard.detectors.mcp_firewall import McpFirewall
@@ -79,6 +80,11 @@ class GuardConfig:
     allowed_registries: list[str] = field(default_factory=list)
     enable_session_correlator: bool = True
     enable_config_tamper_guard: bool = True
+    enable_cloud_iac_guard: bool = True
+    enable_mcp_firewall: bool = True
+    enable_ssrf_guard: bool = True
+    allow_destructive_cloud_ops: bool = False
+    cloud_iac_waived_rules: list[str] = field(default_factory=list)
     allow_control_plane_writes: bool = False
     allowed_control_paths: list[str] = field(default_factory=list)
     correlation_window: int = 64
@@ -125,11 +131,17 @@ class GuardConfig:
                 raise ValueError("ssrf_allow_hosts must be a list of strings")
             kwargs["ssrf_allow_hosts"] = hosts
         for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard", "enable_session_correlator",
-                    "enable_config_tamper_guard", "allow_control_plane_writes"):
+                    "enable_config_tamper_guard", "allow_control_plane_writes", "enable_cloud_iac_guard",
+                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops"):
             if key in guard_section:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
                 kwargs[key] = guard_section[key]
+        if "cloud_iac_waived_rules" in guard_section:
+            rules = guard_section["cloud_iac_waived_rules"]
+            if not isinstance(rules, list) or not all(isinstance(r, str) for r in rules):
+                raise ValueError("cloud_iac_waived_rules must be a list of strings")
+            kwargs["cloud_iac_waived_rules"] = rules
         if "workspace_root" in guard_section:
             if not isinstance(guard_section["workspace_root"], str):
                 raise ValueError("workspace_root must be a string")
@@ -241,7 +253,7 @@ class AgentGuard:
 
     def _new_mcp(self):
         firewall = McpFirewall()
-        if self.config.mcp_pins_path is not None:
+        if self.config.enable_mcp_firewall and self.config.mcp_pins_path is not None:
             try:
                 firewall.load_pins(self.config.mcp_pins_path)
             except FileNotFoundError:
@@ -249,6 +261,8 @@ class AgentGuard:
         return firewall
 
     def register_mcp_tools(self, tools, server="default", *, reapprove=False):
+        if not self.config.enable_mcp_firewall:
+            return []
         if self.config.mcp_pins_path is not None:
             return self._mcp.register_persistent(self.config.mcp_pins_path, tools, server, reapprove=reapprove)
         return self._mcp.register(tools, server, reapprove=reapprove)
@@ -271,6 +285,12 @@ class AgentGuard:
         return scan_control_plane_tamper(tool, args, allow_control_plane_writes=self.config.allow_control_plane_writes,
                                          allowed_control_paths=self.config.allowed_control_paths)
 
+    def _scan_cloud_iac(self, tool, args):
+        if not self.config.enable_cloud_iac_guard:
+            return []
+        return scan_cloud_iac_call(tool, args, allow_destructive_cloud_ops=self.config.allow_destructive_cloud_ops,
+                                   waived_rules=self.config.cloud_iac_waived_rules)
+
     def _correlate(self, tool, args, *, index=None):
         if not self.config.enable_session_correlator:
             return []
@@ -289,16 +309,21 @@ class AgentGuard:
         supply_flags = self._scan_supply_chain(tool_name, arguments)
         correlation_flags = self._correlate(tool_name, arguments)
         config_flags = self._scan_config_tamper(tool_name, arguments)
-        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *self._mcp.flags_for(tool_name), *self._ssrf.scan_args(arguments)]
+        cloud_flags = self._scan_cloud_iac(tool_name, arguments)
+        flags = [*tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags]
+        if self.config.enable_mcp_firewall:
+            flags.extend(self._mcp.flags_for(tool_name))
+        if self.config.enable_ssrf_guard:
+            flags.extend(self._ssrf.scan_args(arguments))
         if self.config.enable_dlp and self.config.halt_on_secret_egress:
             flags.extend(self._dlp.scan_args(arguments))
         if self._audit is not None:
             key = "mcp-preflight:" + hashlib.sha256(tool_name.encode("utf-8", "surrogatepass")).hexdigest()
             self._audit.append(key, "halt" if flags else "continue",
                                {"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags), "correlation_count": len(correlation_flags),
-                                "config_tamper_count": len(config_flags), "findings": [asdict(f) for f in flags]},
+                                "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags), "findings": [asdict(f) for f in flags]},
                                summary_counts={"tool_arg_count": len(tool_flags), "supply_chain_count": len(supply_flags),
-                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags)})
+                                               "correlation_count": len(correlation_flags), "config_tamper_count": len(config_flags), "cloud_iac_count": len(cloud_flags)})
         return flags
 
     def scan_session_trace(self, trace):
@@ -370,6 +395,8 @@ class AgentGuard:
                      "supply_chain": [asdict(f) for f in report.supply_chain_flags],
                      "correlation_count": len(report.correlation_flags),
                      "correlation": [asdict(f) for f in report.correlation_flags],
+                     "cloud_iac_count": len(report.cloud_iac_flags),
+                     "cloud_iac": [asdict(f) for f in report.cloud_iac_flags],
                      "config_tamper_count": len(report.config_tamper_flags),
                      "config_tamper": [asdict(f) for f in report.config_tamper_flags],
                      "danger": [d.category.value for d in report.dangers],
@@ -378,7 +405,8 @@ class AgentGuard:
                     summary_counts={"tool_arg_count": len(report.tool_arg_flags),
                                     "supply_chain_count": len(report.supply_chain_flags),
                                     "correlation_count": len(report.correlation_flags),
-                                    "config_tamper_count": len(report.config_tamper_flags)},
+                                    "config_tamper_count": len(report.config_tamper_flags),
+                                    "cloud_iac_count": len(report.cloud_iac_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
@@ -480,8 +508,8 @@ class AgentGuard:
                 reasons.append("credential-shaped data detected")
 
         untrusted_flags = self._untrusted.scan(latest.output) if self.config.enable_untrusted_output_scan else []
-        mcp_flags = self._mcp.flags_for(latest.tool)
-        ssrf_flags = self._ssrf.scan_args(latest.args)
+        mcp_flags = self._mcp.flags_for(latest.tool) if self.config.enable_mcp_firewall else []
+        ssrf_flags = self._ssrf.scan_args(latest.args) if self.config.enable_ssrf_guard else []
         # Apply the same boundary to recorded calls as to explicit preflight.
         tool_arg_flags = self._scan_tool_args(latest.tool, latest.args)
         if tool_arg_flags:
@@ -503,6 +531,11 @@ class AgentGuard:
             action = Action.HALT
             reasons.append("control plane tamper boundary")
             dangers = [replace(d, args_snippet="[REDACTED:CONFIG_TAMPER]", matched_pattern="[REDACTED]") for d in dangers]
+        cloud_iac_flags = self._scan_cloud_iac(latest.tool, latest.args)
+        if cloud_iac_flags:
+            action = Action.HALT
+            reasons.append("cloud or cluster policy boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:CLOUD_IAC]", matched_pattern="[REDACTED]") for d in dangers]
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -540,6 +573,7 @@ class AgentGuard:
             supply_chain_flags=supply_chain_flags,
             correlation_flags=correlation_flags,
             config_tamper_flags=config_tamper_flags,
+            cloud_iac_flags=cloud_iac_flags,
             redacted_output=redacted_output,
         )
 

@@ -38,7 +38,7 @@ _DISABLE = re.compile(
 )
 _DISABLE_CONFIG = re.compile(
     r'(?im)(?:^|[{,])\s*["\']?(?:enable_config_tamper_guard|enable_tool_arg_firewall|'
-    r'enable_supply_chain_guard|enable_session_correlator|enable_dlp)["\']?\s*[:=]\s*false\b'
+    r'enable_supply_chain_guard|enable_session_correlator|enable_dlp|enable_cloud_iac_guard|enable_mcp_firewall|enable_ssrf_guard)["\']?\s*[:=]\s*false\b'
 )
 _EVENT = re.compile(r"\$\{\{\s*github\s*\.\s*event\s*(?:\.|\[)", re.I)
 _HEAD = re.compile(r"(?:github\s*\.\s*event\s*\.\s*pull_request\s*\.\s*head|"

@@ -57,6 +57,42 @@ OK_COLOR   = "32"     # green
 
 # ── Commands ───────────────────────────────────────────────────────────────
 
+def _policy_key(args):
+    name = getattr(args, "policy_hmac_key_env", None)
+    key = os.environ.get(name) if name else None
+    if name and not key:
+        raise ValueError("policy HMAC key unavailable")
+    return key
+
+
+def _policy_config(args):
+    from agentguard.policy_bundle import load_verified_policy_bundle
+
+    path = getattr(args, "policy_bundle", None)
+    if path is None:
+        return None
+    return load_verified_policy_bundle(path, hmac_key=_policy_key(args),
+                                       expected_sha256=getattr(args, "policy_sha256", None))
+
+
+def cmd_export_policy(args):
+    from agentguard.guard import GuardConfig
+    from agentguard.policy_bundle import export_policy_bundle
+
+    try:
+        config = GuardConfig.from_file(args.rules_file) if args.rules_file else GuardConfig()
+        # The policy envelope contains resolved values, not a mutable external rules reference.
+        if args.rules_file:
+            from agentguard.rules import load_rules_file
+            if load_rules_file(args.rules_file)["patterns"]:
+                raise ValueError("custom danger patterns cannot be exported")
+            config.rules_file = None
+        bundle = export_policy_bundle(config, output_path=args.output, hmac_key=_policy_key(args))
+    except (OSError, ValueError, TypeError):
+        sys.exit(2)
+    print(json.dumps({"sha256": bundle["sha256"], "signed": bundle["hmac_sha256"] is not None}))
+
+
 def cmd_serve(args: argparse.Namespace) -> None:
     from agentguard.guard import GuardConfig
     from agentguard.server import serve
@@ -82,6 +118,10 @@ def cmd_serve(args: argparse.Namespace) -> None:
         exact_threshold=args.exact_threshold,
         stall_threshold=args.stall_threshold,
     )
+    try:
+        config = _policy_config(args) or config
+    except (OSError, ValueError, TypeError):
+        sys.exit(2)
     webhook = getattr(args, "webhook_url", None)
     print(f"[agentguard] daemon starting on {args.host}:{args.port}", flush=True)
     if webhook:
@@ -112,6 +152,24 @@ def cmd_check(args: argparse.Namespace) -> None:
         parsed_args: dict[str, Any] = json.loads(raw_args) if raw_args else {}
     except json.JSONDecodeError:
         parsed_args = {"raw": raw_args}
+
+    try:
+        policy = _policy_config(args)
+    except (OSError, ValueError, TypeError):
+        sys.exit(2)
+    if policy is not None:
+        # A verified local policy cannot be overridden by a daemon with different settings.
+        from agentguard.guard import AgentGuard
+        guard = AgentGuard(policy)
+        report = guard.record(tool, parsed_args, output=raw_result or None)
+        if report.action.value != "continue":
+            print("[agentguard] " + report.action.value.upper() + ": " + report.reason, file=sys.stderr)
+        sys.exit({"continue": 0, "warn": 1, "halt": 2}[report.action.value])
+
+    from agentguard.detectors.cloud_iac_guard import scan_cloud_iac_call
+    if scan_cloud_iac_call(tool, parsed_args):
+        print("[agentguard] HALT: cloud or cluster policy boundary", file=sys.stderr)
+        sys.exit(2)
 
     if getattr(args, "halt_on_secret_egress", False):
         from agentguard.detectors.dlp import SecretDlpScanner
@@ -403,7 +461,7 @@ def cmd_scan_mcp(args: argparse.Namespace) -> None:
             else:
                 manifest = json.load(stream)
         tools = manifest.get("tools") if isinstance(manifest, dict) else manifest
-        guard = AgentGuard(GuardConfig(workspace_root=args.workspace_root, allowed_paths=args.allow_path,
+        guard = AgentGuard(_policy_config(args) or GuardConfig(workspace_root=args.workspace_root, allowed_paths=args.allow_path,
                                        mcp_pins_path=args.pins_path, allowed_registries=args.allow_registry,
                                        allowed_ssrf_hosts=args.allow_ssrf_host,
                                        allowed_control_paths=getattr(args, "allow_control_path", [])))
@@ -534,6 +592,15 @@ def main() -> None:
     p_verify.add_argument("file")
     p_verify.add_argument("--hmac-key-env")
 
+    p_export = sub.add_parser("export-policy", help="export a canonical policy bundle")
+    p_export.add_argument("--output", required=True)
+    p_export.add_argument("--rules-file")
+    p_export.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
+    for p in (p_serve, p_check, p_mcp):
+        p.add_argument("--policy-bundle")
+        p.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
+        p.add_argument("--policy-sha256")
+
     args = parser.parse_args()
     {
         "serve": cmd_serve,
@@ -546,4 +613,5 @@ def main() -> None:
         "hooks": cmd_hooks,
         "scan-mcp": cmd_scan_mcp,
         "verify-audit": cmd_verify_audit,
+        "export-policy": cmd_export_policy,
     }.get(args.command or "", lambda _: (parser.print_help(), sys.exit(1)))(args)

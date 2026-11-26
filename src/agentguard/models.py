@@ -370,6 +370,15 @@ class SignatureSandboxConfinementFlag:
 
 
 @dataclass
+class PamLinkerCapabilityPrivilegeFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -413,6 +422,7 @@ class AgentReport:
     ml_dropper_alias_shadow_flags: list[MlDropperAliasShadowFlag] = field(default_factory=list)
     proxy_sslkeylog_dns_poison_flags: list[ProxySslkeylogDnsPoisonFlag] = field(default_factory=list)
     signature_sandbox_confinement_flags: list[SignatureSandboxConfinementFlag] = field(default_factory=list)
+    pam_linker_capability_privilege_flags: list[PamLinkerCapabilityPrivilegeFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -472,6 +482,7 @@ class AgentReport:
             "ml_dropper_alias_shadow_flags": [asdict(f) for f in self.ml_dropper_alias_shadow_flags],
             "proxy_sslkeylog_dns_poison_flags": [asdict(f) for f in self.proxy_sslkeylog_dns_poison_flags],
             "signature_sandbox_confinement_flags": [asdict(f) for f in self.signature_sandbox_confinement_flags],
+            "pam_linker_capability_privilege_flags": [asdict(f) for f in self.pam_linker_capability_privilege_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

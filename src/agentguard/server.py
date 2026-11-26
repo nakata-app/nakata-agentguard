@@ -124,6 +124,7 @@ if _FASTAPI_AVAILABLE:
         ml_dropper_alias_shadow_flags: list[dict[str, Any]] = []
         proxy_sslkeylog_dns_poison_flags: list[dict[str, Any]] = []
         signature_sandbox_confinement_flags: list[dict[str, Any]] = []
+        pam_linker_capability_privilege_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -170,6 +171,7 @@ def _to_status(guard: AgentGuard) -> Any:
         ml_dropper_alias_shadow_flags=[asdict(f) for f in report.ml_dropper_alias_shadow_flags],
         proxy_sslkeylog_dns_poison_flags=[asdict(f) for f in report.proxy_sslkeylog_dns_poison_flags],
         signature_sandbox_confinement_flags=[asdict(f) for f in report.signature_sandbox_confinement_flags],
+        pam_linker_capability_privilege_flags=[asdict(f) for f in report.pam_linker_capability_privilege_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -190,7 +192,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="1.0.0",
+        version="1.0.1",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -566,6 +568,22 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             flags = _get_session(session).scan_confinement(body)
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid confinement envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/pam-privilege/scan")
+    async def scan_pam_privilege(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("pam privilege input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_pam_privilege(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid pam privilege envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/v1/drift/audit")

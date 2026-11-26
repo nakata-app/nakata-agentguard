@@ -205,6 +205,11 @@ def cmd_check(args: argparse.Namespace) -> None:
         print("[agentguard] HALT: PAM linker capability privilege boundary", file=sys.stderr)
         sys.exit(2)
 
+    from agentguard.detectors.netmount_kerberos_socket_guard import scan_netmount_kerberos_socket_call
+    if scan_netmount_kerberos_socket_call(tool, parsed_args):
+        print("[agentguard] HALT: Network filesystem Kerberos socket boundary", file=sys.stderr)
+        sys.exit(2)
+
     from agentguard.detectors.ml_dropper_alias_shadow_guard import scan_ml_dropper_alias_shadow_call
     if scan_ml_dropper_alias_shadow_call(tool, parsed_args):
         print("[agentguard] HALT: ML dropper boundary", file=sys.stderr)
@@ -1092,6 +1097,30 @@ def cmd_scan_pam_privilege(args):
         sys.exit(2)
 
 
+def cmd_scan_netmount_kerberos(args):
+    from dataclasses import asdict
+
+    from agentguard.guard import AgentGuard, GuardConfig
+    from agentguard.policy_bundle import _unique
+    from agentguard.sarif import export_sarif
+
+    try:
+        with open(args.file, encoding="utf-8") as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError("network filesystem Kerberos socket input size limit")
+        flags = AgentGuard(_policy_config(args) or GuardConfig()).scan_netmount_kerberos(
+            json.loads(raw, object_pairs_hook=_unique))
+    except (OSError, ValueError, TypeError, RecursionError):
+        print(json.dumps(export_sarif([], error=True) if args.format == "sarif"
+                         else {"ok": False, "error": "invalid network filesystem Kerberos socket envelope"}))
+        sys.exit(2)
+    print(json.dumps(export_sarif(flags) if args.format == "sarif"
+                     else {"ok": not flags, "flags": [asdict(f) for f in flags]}, sort_keys=True))
+    if flags:
+        sys.exit(2)
+
+
 def cmd_audit_drift(args):
     from agentguard.guard import GuardConfig
     from agentguard.policy_bundle import _unique
@@ -1332,6 +1361,9 @@ def main() -> None:
     p_pam_privilege = sub.add_parser("scan-pam-privilege", help="scan PAM linker capability privilege boundaries offline")
     p_pam_privilege.add_argument("file")
     p_pam_privilege.add_argument("--format", choices=("json", "sarif"), default="json")
+    p_netmount_kerberos = sub.add_parser("scan-netmount-kerberos", help="scan network filesystem Kerberos socket boundaries offline")
+    p_netmount_kerberos.add_argument("file")
+    p_netmount_kerberos.add_argument("--format", choices=("json", "sarif"), default="json")
     p_tls = sub.add_parser("scan-tls-drift", help="scan TLS and policy downgrade offline")
     p_tls.add_argument("file")
     p_tls.add_argument("--format", choices=("json", "sarif"), default="json")
@@ -1380,7 +1412,7 @@ def main() -> None:
     p_export.add_argument("--output", required=True)
     p_export.add_argument("--rules-file")
     p_export.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
-    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_browser, p_crypto, p_container, p_persistence, p_tunnel, p_tls, p_desktop, p_archive, p_debugger, p_log_tamper, p_imds_lateral, p_git_vcs, p_ml_dropper, p_proxy_dns, p_confinement, p_pam_privilege, p_doctor):
+    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_browser, p_crypto, p_container, p_persistence, p_tunnel, p_tls, p_desktop, p_archive, p_debugger, p_log_tamper, p_imds_lateral, p_git_vcs, p_ml_dropper, p_proxy_dns, p_confinement, p_pam_privilege, p_netmount_kerberos, p_doctor):
         p.add_argument("--policy-bundle")
         p.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
         p.add_argument("--policy-sha256")
@@ -1417,6 +1449,7 @@ def main() -> None:
         "scan-proxy-dns": cmd_scan_proxy_dns,
         "scan-confinement": cmd_scan_confinement,
         "scan-pam-privilege": cmd_scan_pam_privilege,
+        "scan-netmount-kerberos": cmd_scan_netmount_kerberos,
         "audit-drift": cmd_audit_drift,
         "export-integrity": cmd_integrity,
         "verify-integrity": cmd_integrity,

@@ -228,7 +228,7 @@ def test_zero_deps():
     import tomllib
 
     project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
-    assert project["dependencies"] == [] and project["version"] == "0.6.6"
+    assert project["dependencies"] == [] and project["version"] == "0.7.0"
 
 
 def test_split_redis_envelope():

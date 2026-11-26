@@ -262,6 +262,15 @@ class ContainerRuntimeFlag:
 
 
 @dataclass
+class HostPersistenceFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -292,6 +301,7 @@ class AgentReport:
     browser_cdp_flags: list[BrowserCdpFlag] = field(default_factory=list)
     crypto_iam_flags: list[CryptoIamFlag] = field(default_factory=list)
     container_runtime_flags: list[ContainerRuntimeFlag] = field(default_factory=list)
+    host_persistence_flags: list[HostPersistenceFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -339,6 +349,7 @@ class AgentReport:
             "browser_cdp_flags": [asdict(f) for f in self.browser_cdp_flags],
             "crypto_iam_flags": [asdict(f) for f in self.crypto_iam_flags],
             "container_runtime_flags": [asdict(f) for f in self.container_runtime_flags],
+            "host_persistence_flags": [asdict(f) for f in self.host_persistence_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

@@ -132,6 +132,7 @@ if _FASTAPI_AVAILABLE:
         cicd_publish_release_flags: list[dict[str, Any]] = []
         k8s_rbac_workload_flags: list[dict[str, Any]] = []
         cloud_iam_sts_secret_flags: list[dict[str, Any]] = []
+        container_oci_supplychain_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -186,6 +187,7 @@ def _to_status(guard: AgentGuard) -> Any:
         cicd_publish_release_flags=[asdict(f) for f in report.cicd_publish_release_flags],
         k8s_rbac_workload_flags=[asdict(f) for f in report.k8s_rbac_workload_flags],
         cloud_iam_sts_secret_flags=[asdict(f) for f in report.cloud_iam_sts_secret_flags],
+        container_oci_supplychain_flags=[asdict(f) for f in report.container_oci_supplychain_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -206,7 +208,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="1.1.2",
+        version="1.1.3",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -710,6 +712,22 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             flags = _get_session(session).scan_cloud_iam_sts_secret(body)
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid Cloud IAM STS secret envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/container-oci/scan")
+    async def scan_container_oci(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("Container OCI supply-chain input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_container_oci_supplychain(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid Container OCI supply-chain envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/v1/drift/audit")

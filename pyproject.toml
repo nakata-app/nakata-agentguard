@@ -1,6 +1,6 @@
 [project]
 name = "nakata-agentguard"
-version = "1.1.2"
+version = "1.1.3"
 description = "Lightweight agentic loop detector and safety monitor. No LLM required."
 readme = "README.md"
 license = { file = "LICENSE" }

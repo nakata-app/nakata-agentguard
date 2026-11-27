@@ -84,6 +84,8 @@ def _validate_payload(payload):
     names = [*_CORE, "enable_untrusted_output_scan", "allow_destructive_db_ops", "allow_loopback_browser_targets", "allow_public_listener_binds", "allow_untainted_screen_capture", "allow_untainted_git_force_push", "policy_bundle", "mcp_pin_store", "audit_chain"]
     checks = posture["checks"]
     if isinstance(checks, list) and len(checks) < len(names):
+        names.remove("enable_container_oci_supplychain_guard")
+    if isinstance(checks, list) and len(checks) < len(names):
         names.remove("enable_cloud_iam_sts_secret_guard")
     if isinstance(checks, list) and len(checks) < len(names):
         names.remove("enable_k8s_rbac_workload_guard")

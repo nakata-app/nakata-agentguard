@@ -137,6 +137,7 @@ if _FASTAPI_AVAILABLE:
         servicemesh_mtls_netpol_flags: list[dict[str, Any]] = []
         pki_cert_dnssec_flags: list[dict[str, Any]] = []
         broker_queue_cache_flags: list[dict[str, Any]] = []
+        observability_otel_siem_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -196,6 +197,7 @@ def _to_status(guard: AgentGuard) -> Any:
         servicemesh_mtls_netpol_flags=[asdict(f) for f in report.servicemesh_mtls_netpol_flags],
         pki_cert_dnssec_flags=[asdict(f) for f in report.pki_cert_dnssec_flags],
         broker_queue_cache_flags=[asdict(f) for f in report.broker_queue_cache_flags],
+        observability_otel_siem_flags=[asdict(f) for f in report.observability_otel_siem_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -216,7 +218,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="1.1.7",
+        version="1.1.8",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -800,6 +802,22 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             flags = _get_session(session).scan_broker_queue_cache(body)
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid Broker Queue Cache envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/observability/scan")
+    async def scan_observability(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("Observability OTel SIEM input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_observability_otel_siem(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid Observability OTel SIEM envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/v1/drift/audit")

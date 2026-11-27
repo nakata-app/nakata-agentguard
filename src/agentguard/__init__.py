@@ -40,6 +40,7 @@ from agentguard.detectors.mcp_protocol_guard import scan_mcp_protocol_message
 from agentguard.detectors.memory_rag_guard import scan_memory_rag_call
 from agentguard.detectors.ml_dropper_alias_shadow_guard import scan_ml_dropper_alias_shadow_call
 from agentguard.detectors.netmount_kerberos_socket_guard import scan_netmount_kerberos_socket_call
+from agentguard.detectors.observability_otel_siem_guard import scan_observability_otel_siem_call
 from agentguard.detectors.pam_linker_capability_privilege_guard import scan_pam_linker_capability_privilege_call
 from agentguard.detectors.pki_cert_dnssec_guard import scan_pki_cert_dnssec_call
 from agentguard.detectors.proxy_sslkeylog_dns_poison_guard import scan_proxy_sslkeylog_dns_poison_call
@@ -96,7 +97,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "1.1.7"
+__version__ = "1.1.8"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -163,6 +164,7 @@ __all__ = [
     "scan_servicemesh_mtls_netpol_call",
     "scan_pki_cert_dnssec_call",
     "scan_broker_queue_cache_call",
+    "scan_observability_otel_siem_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",

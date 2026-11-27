@@ -487,6 +487,15 @@ class BrokerQueueCacheFlag:
 
 
 @dataclass
+class ObservabilityOtelSiemFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -543,6 +552,7 @@ class AgentReport:
     servicemesh_mtls_netpol_flags: list[ServicemeshMtlsNetpolFlag] = field(default_factory=list)
     pki_cert_dnssec_flags: list[PkiCertDnssecFlag] = field(default_factory=list)
     broker_queue_cache_flags: list[BrokerQueueCacheFlag] = field(default_factory=list)
+    observability_otel_siem_flags: list[ObservabilityOtelSiemFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -615,6 +625,7 @@ class AgentReport:
             "servicemesh_mtls_netpol_flags": [asdict(f) for f in self.servicemesh_mtls_netpol_flags],
             "pki_cert_dnssec_flags": [asdict(f) for f in self.pki_cert_dnssec_flags],
             "broker_queue_cache_flags": [asdict(f) for f in self.broker_queue_cache_flags],
+            "observability_otel_siem_flags": [asdict(f) for f in self.observability_otel_siem_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

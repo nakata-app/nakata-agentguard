@@ -415,6 +415,15 @@ class FirmwareBootKeychainFlag:
 
 
 @dataclass
+class CicdPublishReleaseFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -463,6 +472,7 @@ class AgentReport:
     inspector_extension_hw_device_flags: list[InspectorExtensionHwDeviceFlag] = field(default_factory=list)
     spooler_mail_radio_flags: list[SpoolerMailRadioFlag] = field(default_factory=list)
     firmware_boot_keychain_flags: list[FirmwareBootKeychainFlag] = field(default_factory=list)
+    cicd_publish_release_flags: list[CicdPublishReleaseFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -527,6 +537,7 @@ class AgentReport:
             "inspector_extension_hw_device_flags": [asdict(f) for f in self.inspector_extension_hw_device_flags],
             "spooler_mail_radio_flags": [asdict(f) for f in self.spooler_mail_radio_flags],
             "firmware_boot_keychain_flags": [asdict(f) for f in self.firmware_boot_keychain_flags],
+            "cicd_publish_release_flags": [asdict(f) for f in self.cicd_publish_release_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

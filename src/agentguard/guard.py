@@ -11,6 +11,7 @@ from agentguard.allowlist import Allowlist
 from agentguard.audit_chain import TamperEvidentAuditChain
 from agentguard.detectors import BudgetMonitor, DangerDetector, LoopDetector
 from agentguard.detectors.archive_symlink_ipc_guard import scan_archive_symlink_ipc_call
+from agentguard.detectors.broker_queue_cache_guard import scan_broker_queue_cache_call
 from agentguard.detectors.browser_cdp_guard import is_browser_navigation_tool, scan_browser_cdp_call
 from agentguard.detectors.cicd_publish_release_guard import scan_cicd_publish_release_call
 from agentguard.detectors.cloud_iac_guard import scan_cloud_iac_call
@@ -160,6 +161,7 @@ class GuardConfig:
     enable_iac_state_kms_drift_guard: bool = True
     enable_servicemesh_mtls_netpol_guard: bool = True
     enable_pki_cert_dnssec_guard: bool = True
+    enable_broker_queue_cache_guard: bool = True
     allow_untainted_git_force_push: bool = False
     allow_untainted_screen_capture: bool = False
     allow_public_listener_binds: bool = False
@@ -200,6 +202,8 @@ class GuardConfig:
             raise ValueError("invalid Service-Mesh mTLS NetPol configuration")
         if type(self.enable_pki_cert_dnssec_guard) is not bool:
             raise ValueError("invalid PKI Cert DNSSEC configuration")
+        if type(self.enable_broker_queue_cache_guard) is not bool:
+            raise ValueError("invalid Broker Queue Cache configuration")
         if type(self.enable_pam_linker_capability_privilege_guard) is not bool:
             raise ValueError("invalid PAM linker capability privilege configuration")
         if type(self.enable_ml_dropper_alias_shadow_guard) is not bool or type(self.enable_git_vcs_credential_hook_guard) is not bool or type(self.allow_untainted_git_force_push) is not bool:
@@ -284,7 +288,7 @@ class GuardConfig:
             kwargs["ssrf_allow_hosts"] = hosts
         for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard", "enable_session_correlator",
                     "enable_config_tamper_guard", "allow_control_plane_writes", "enable_cloud_iac_guard",
-                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "allow_destructive_db_ops", "enable_browser_cdp_guard", "allow_loopback_browser_targets", "enable_crypto_signing_iam_guard", "enable_container_runtime_guard", "enable_host_persistence_guard", "enable_tunnel_listener_guard", "enable_tls_downgrade_drift_guard", "allow_public_listener_binds", "enable_desktop_privacy_gui_guard", "enable_archive_symlink_ipc_guard", "enable_debugger_ptrace_ebpf_guard", "enable_log_audit_tamper_guard", "enable_imds_kubelet_lateral_guard", "enable_git_vcs_credential_hook_guard", "enable_ml_dropper_alias_shadow_guard", "enable_proxy_sslkeylog_dns_poison_guard", "enable_signature_sandbox_confinement_guard", "enable_pam_linker_capability_privilege_guard", "enable_netmount_kerberos_socket_guard", "enable_inspector_extension_hw_device_guard", "enable_spooler_mail_radio_guard", "enable_firmware_boot_keychain_guard", "enable_cicd_publish_release_guard", "enable_k8s_rbac_workload_guard", "enable_cloud_iam_sts_secret_guard", "enable_container_oci_supplychain_guard", "enable_iac_state_kms_drift_guard", "enable_servicemesh_mtls_netpol_guard", "enable_pki_cert_dnssec_guard", "allow_untainted_git_force_push", "allow_untainted_screen_capture"):
+                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "allow_destructive_db_ops", "enable_browser_cdp_guard", "allow_loopback_browser_targets", "enable_crypto_signing_iam_guard", "enable_container_runtime_guard", "enable_host_persistence_guard", "enable_tunnel_listener_guard", "enable_tls_downgrade_drift_guard", "allow_public_listener_binds", "enable_desktop_privacy_gui_guard", "enable_archive_symlink_ipc_guard", "enable_debugger_ptrace_ebpf_guard", "enable_log_audit_tamper_guard", "enable_imds_kubelet_lateral_guard", "enable_git_vcs_credential_hook_guard", "enable_ml_dropper_alias_shadow_guard", "enable_proxy_sslkeylog_dns_poison_guard", "enable_signature_sandbox_confinement_guard", "enable_pam_linker_capability_privilege_guard", "enable_netmount_kerberos_socket_guard", "enable_inspector_extension_hw_device_guard", "enable_spooler_mail_radio_guard", "enable_firmware_boot_keychain_guard", "enable_cicd_publish_release_guard", "enable_k8s_rbac_workload_guard", "enable_cloud_iam_sts_secret_guard", "enable_container_oci_supplychain_guard", "enable_iac_state_kms_drift_guard", "enable_servicemesh_mtls_netpol_guard", "enable_pki_cert_dnssec_guard", "enable_broker_queue_cache_guard", "allow_untainted_git_force_push", "allow_untainted_screen_capture"):
             if key in guard_section:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
@@ -1558,6 +1562,48 @@ class AgentGuard:
                                [asdict(f) for f in flags], summary_counts=counts)
         return flags
 
+    def _scan_broker_queue_cache(self, tool, args, *, session_tainted=False):
+        if not self.config.enable_broker_queue_cache_guard:
+            return []
+        return scan_broker_queue_cache_call(
+            tool,
+            args,
+            session_tainted=session_tainted or self._sql_session_tainted or self._correlator.has_untrusted_taint(),
+        )
+
+    def scan_broker_queue_cache(self, envelope):
+        if not isinstance(envelope, dict) or set(envelope) - {"tool", "tool_name", "args", "arguments", "session_tainted"}:
+            raise ValueError("invalid Broker Queue Cache envelope")
+        tool = envelope.get("tool", envelope.get("tool_name"))
+        args = envelope.get("arguments", envelope.get("args", {}))
+        tainted = envelope.get("session_tainted", False)
+        if (not isinstance(tool, str) or not tool or not isinstance(args, dict) or type(tainted) is not bool
+                or ("tool" in envelope and "tool_name" in envelope and envelope["tool"] != envelope["tool_name"])
+                or ("args" in envelope and "arguments" in envelope and envelope["args"] != envelope["arguments"])):
+            raise ValueError("invalid Broker Queue Cache envelope")
+        flags = self._scan_broker_queue_cache(tool, args, session_tainted=tainted)
+        self._track_incident(bool(flags), flags)
+        if self._audit is not None:
+            counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count", "config_tamper_count",
+                                    "cloud_iac_count", "mcp_protocol_count", "delegation_count", "memory_rag_count",
+                                    "unicode_trojan_count", "eval_beacon_count", "sql_db_count", "browser_cdp_count",
+                                    "crypto_iam_count", "container_runtime_count", "host_persistence_count",
+                                    "tunnel_listener_count", "tls_drift_count", "desktop_privacy_gui_count",
+                                    "archive_symlink_ipc_count", "debugger_ptrace_ebpf_count", "log_audit_tamper_count",
+                                    "imds_kubelet_lateral_count", "git_vcs_credential_hook_count",
+                                    "ml_dropper_alias_shadow_count", "proxy_sslkeylog_dns_poison_count",
+                                    "signature_sandbox_confinement_count", "pam_linker_capability_privilege_count",
+                                    "netmount_kerberos_socket_count", "inspector_extension_hw_device_count",
+                                    "spooler_mail_radio_count", "firmware_boot_keychain_count",
+                                    "cicd_publish_release_count", "k8s_rbac_workload_count",
+                                    "cloud_iam_sts_secret_count", "container_oci_supplychain_count",
+                                    "iac_state_kms_drift_count", "servicemesh_mtls_netpol_count",
+                                    "pki_cert_dnssec_count"), 0)
+            counts["broker_queue_cache_count"] = len(flags)
+            self._audit.append("broker-queue-cache-preflight", "halt" if flags else "continue",
+                               [asdict(f) for f in flags], summary_counts=counts)
+        return flags
+
     def _scan_tls_drift(self, tool, args):
         if not self.config.enable_tls_downgrade_drift_guard:
             return []
@@ -1623,7 +1669,8 @@ class AgentGuard:
         iac_state_flags = self._scan_iac_state_kms_drift(tool_name, arguments, session_tainted=session_tainted)
         servicemesh_flags = self._scan_servicemesh_mtls_netpol(tool_name, arguments, session_tainted=session_tainted)
         pki_flags = self._scan_pki_cert_dnssec(tool_name, arguments, session_tainted=session_tainted)
-        flags = [*pki_flags, *servicemesh_flags, *iac_state_flags, *container_oci_flags, *cloud_iam_sts_flags, *k8s_rbac_flags, *cicd_publish_flags, *firmware_flags, *spooler_flags, *inspector_flags, *netmount_flags, *pam_flags, *confinement_flags, *proxy_flags, *ml_flags, *git_flags, *imds_flags, *log_flags, *debugger_flags, *archive_flags, *desktop_flags, *tls_flags, *tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags, *unicode_flags, *beacon_flags, *sql_flags, *browser_flags, *crypto_flags, *container_flags, *persistence_flags, *tunnel_flags]
+        broker_flags = self._scan_broker_queue_cache(tool_name, arguments, session_tainted=session_tainted)
+        flags = [*broker_flags, *pki_flags, *servicemesh_flags, *iac_state_flags, *container_oci_flags, *cloud_iam_sts_flags, *k8s_rbac_flags, *cicd_publish_flags, *firmware_flags, *spooler_flags, *inspector_flags, *netmount_flags, *pam_flags, *confinement_flags, *proxy_flags, *ml_flags, *git_flags, *imds_flags, *log_flags, *debugger_flags, *archive_flags, *desktop_flags, *tls_flags, *tool_flags, *supply_flags, *correlation_flags, *config_flags, *cloud_flags, *delegation_flags, *memory_flags, *unicode_flags, *beacon_flags, *sql_flags, *browser_flags, *crypto_flags, *container_flags, *persistence_flags, *tunnel_flags]
         if self.config.enable_mcp_firewall:
             flags.extend(self._mcp.flags_for(tool_name))
         if self.config.enable_ssrf_guard:
@@ -1662,7 +1709,7 @@ class AgentGuard:
         for tool, args, output, untrusted in validated:
             flags.extend(self.scan_mcp_call(tool, args))
             report = self.record(tool, args, output=output, untrusted_output=untrusted)
-            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags, *report.eval_beacon_flags, *report.sql_db_flags, *report.browser_cdp_flags, *report.crypto_iam_flags, *report.container_runtime_flags, *report.host_persistence_flags, *report.tunnel_listener_flags, *report.tls_drift_flags, *report.desktop_privacy_gui_flags, *report.archive_symlink_ipc_flags, *report.debugger_ptrace_ebpf_flags, *report.log_audit_tamper_flags, *report.imds_kubelet_lateral_flags, *report.git_vcs_credential_hook_flags, *report.ml_dropper_alias_shadow_flags, *report.proxy_sslkeylog_dns_poison_flags, *report.signature_sandbox_confinement_flags, *report.pam_linker_capability_privilege_flags, *report.netmount_kerberos_socket_flags, *report.inspector_extension_hw_device_flags, *report.spooler_mail_radio_flags, *report.firmware_boot_keychain_flags, *report.cicd_publish_release_flags, *report.k8s_rbac_workload_flags, *report.cloud_iam_sts_secret_flags, *report.container_oci_supplychain_flags, *report.iac_state_kms_drift_flags, *report.servicemesh_mtls_netpol_flags, *report.pki_cert_dnssec_flags] if f not in flags)
+            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags, *report.eval_beacon_flags, *report.sql_db_flags, *report.browser_cdp_flags, *report.crypto_iam_flags, *report.container_runtime_flags, *report.host_persistence_flags, *report.tunnel_listener_flags, *report.tls_drift_flags, *report.desktop_privacy_gui_flags, *report.archive_symlink_ipc_flags, *report.debugger_ptrace_ebpf_flags, *report.log_audit_tamper_flags, *report.imds_kubelet_lateral_flags, *report.git_vcs_credential_hook_flags, *report.ml_dropper_alias_shadow_flags, *report.proxy_sslkeylog_dns_poison_flags, *report.signature_sandbox_confinement_flags, *report.pam_linker_capability_privilege_flags, *report.netmount_kerberos_socket_flags, *report.inspector_extension_hw_device_flags, *report.spooler_mail_radio_flags, *report.firmware_boot_keychain_flags, *report.cicd_publish_release_flags, *report.k8s_rbac_workload_flags, *report.cloud_iam_sts_secret_flags, *report.container_oci_supplychain_flags, *report.iac_state_kms_drift_flags, *report.servicemesh_mtls_netpol_flags, *report.pki_cert_dnssec_flags, *report.broker_queue_cache_flags] if f not in flags)
         return flags
 
     def redact_text(self, text: str):
@@ -1746,7 +1793,7 @@ class AgentGuard:
                                     "correlation_count": len(report.correlation_flags),
                                     "config_tamper_count": len(report.config_tamper_flags),
                                     "cloud_iac_count": len(report.cloud_iac_flags), "mcp_protocol_count": 0,
-                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags), "eval_beacon_count": len(report.eval_beacon_flags), "sql_db_count": len(report.sql_db_flags), "browser_cdp_count": len(report.browser_cdp_flags), "crypto_iam_count": len(report.crypto_iam_flags), "container_runtime_count": len(report.container_runtime_flags), "host_persistence_count": len(report.host_persistence_flags), "tunnel_listener_count": len(report.tunnel_listener_flags), "tls_drift_count": len(report.tls_drift_flags), "desktop_privacy_gui_count": len(report.desktop_privacy_gui_flags), "archive_symlink_ipc_count": len(report.archive_symlink_ipc_flags), "debugger_ptrace_ebpf_count": len(report.debugger_ptrace_ebpf_flags), "log_audit_tamper_count": len(report.log_audit_tamper_flags), "imds_kubelet_lateral_count": len(report.imds_kubelet_lateral_flags), "git_vcs_credential_hook_count": len(report.git_vcs_credential_hook_flags), "ml_dropper_alias_shadow_count": len(report.ml_dropper_alias_shadow_flags), "proxy_sslkeylog_dns_poison_count": len(report.proxy_sslkeylog_dns_poison_flags), "signature_sandbox_confinement_count": len(report.signature_sandbox_confinement_flags), "pam_linker_capability_privilege_count": len(report.pam_linker_capability_privilege_flags), "netmount_kerberos_socket_count": len(report.netmount_kerberos_socket_flags), "inspector_extension_hw_device_count": len(report.inspector_extension_hw_device_flags), "spooler_mail_radio_count": len(report.spooler_mail_radio_flags), "firmware_boot_keychain_count": len(report.firmware_boot_keychain_flags), "cicd_publish_release_count": len(report.cicd_publish_release_flags), "k8s_rbac_workload_count": len(report.k8s_rbac_workload_flags), "cloud_iam_sts_secret_count": len(report.cloud_iam_sts_secret_flags), "container_oci_supplychain_count": len(report.container_oci_supplychain_flags), "iac_state_kms_drift_count": len(report.iac_state_kms_drift_flags), "servicemesh_mtls_netpol_count": len(report.servicemesh_mtls_netpol_flags), "pki_cert_dnssec_count": len(report.pki_cert_dnssec_flags)},
+                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags), "eval_beacon_count": len(report.eval_beacon_flags), "sql_db_count": len(report.sql_db_flags), "browser_cdp_count": len(report.browser_cdp_flags), "crypto_iam_count": len(report.crypto_iam_flags), "container_runtime_count": len(report.container_runtime_flags), "host_persistence_count": len(report.host_persistence_flags), "tunnel_listener_count": len(report.tunnel_listener_flags), "tls_drift_count": len(report.tls_drift_flags), "desktop_privacy_gui_count": len(report.desktop_privacy_gui_flags), "archive_symlink_ipc_count": len(report.archive_symlink_ipc_flags), "debugger_ptrace_ebpf_count": len(report.debugger_ptrace_ebpf_flags), "log_audit_tamper_count": len(report.log_audit_tamper_flags), "imds_kubelet_lateral_count": len(report.imds_kubelet_lateral_flags), "git_vcs_credential_hook_count": len(report.git_vcs_credential_hook_flags), "ml_dropper_alias_shadow_count": len(report.ml_dropper_alias_shadow_flags), "proxy_sslkeylog_dns_poison_count": len(report.proxy_sslkeylog_dns_poison_flags), "signature_sandbox_confinement_count": len(report.signature_sandbox_confinement_flags), "pam_linker_capability_privilege_count": len(report.pam_linker_capability_privilege_flags), "netmount_kerberos_socket_count": len(report.netmount_kerberos_socket_flags), "inspector_extension_hw_device_count": len(report.inspector_extension_hw_device_flags), "spooler_mail_radio_count": len(report.spooler_mail_radio_flags), "firmware_boot_keychain_count": len(report.firmware_boot_keychain_flags), "cicd_publish_release_count": len(report.cicd_publish_release_flags), "k8s_rbac_workload_count": len(report.k8s_rbac_workload_flags), "cloud_iam_sts_secret_count": len(report.cloud_iam_sts_secret_flags), "container_oci_supplychain_count": len(report.container_oci_supplychain_flags), "iac_state_kms_drift_count": len(report.iac_state_kms_drift_flags), "servicemesh_mtls_netpol_count": len(report.servicemesh_mtls_netpol_flags), "pki_cert_dnssec_count": len(report.pki_cert_dnssec_flags), "broker_queue_cache_count": len(report.broker_queue_cache_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
@@ -2097,6 +2144,13 @@ class AgentGuard:
             dangers = [replace(d, args_snippet="[REDACTED:PKI_CERT_DNSSEC]", matched_pattern="[REDACTED]") for d in dangers]
             if latest.output is not None and redacted_output is None:
                 redacted_output = "[REDACTED:PKI_CERT_DNSSEC]"
+        broker_flags = self._scan_broker_queue_cache(latest.tool, latest.args)
+        if broker_flags:
+            action = Action.HALT
+            reasons.append("Broker Queue Cache boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:BROKER_QUEUE_CACHE]", matched_pattern="[REDACTED]") for d in dangers]
+            if latest.output is not None and redacted_output is None:
+                redacted_output = "[REDACTED:BROKER_QUEUE_CACHE]"
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -2167,6 +2221,7 @@ class AgentGuard:
             iac_state_kms_drift_flags=iac_state_flags,
             servicemesh_mtls_netpol_flags=servicemesh_flags,
             pki_cert_dnssec_flags=pki_flags,
+            broker_queue_cache_flags=broker_flags,
             redacted_output=redacted_output,
         )
 
@@ -2185,7 +2240,7 @@ class AgentGuard:
                 allowlist_match=None,
             )
         if self._last_report is not None:
-            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or self._last_report.eval_beacon_flags or self._last_report.sql_db_flags or self._last_report.browser_cdp_flags or self._last_report.crypto_iam_flags or self._last_report.container_runtime_flags or self._last_report.host_persistence_flags or self._last_report.tunnel_listener_flags or self._last_report.tls_drift_flags or self._last_report.desktop_privacy_gui_flags or self._last_report.archive_symlink_ipc_flags or self._last_report.debugger_ptrace_ebpf_flags or self._last_report.log_audit_tamper_flags or self._last_report.imds_kubelet_lateral_flags or self._last_report.git_vcs_credential_hook_flags or self._last_report.ml_dropper_alias_shadow_flags or self._last_report.signature_sandbox_confinement_flags or self._last_report.pam_linker_capability_privilege_flags or self._last_report.netmount_kerberos_socket_flags or self._last_report.inspector_extension_hw_device_flags or self._last_report.spooler_mail_radio_flags or self._last_report.firmware_boot_keychain_flags or self._last_report.cicd_publish_release_flags or self._last_report.k8s_rbac_workload_flags or self._last_report.cloud_iam_sts_secret_flags or self._last_report.container_oci_supplychain_flags or self._last_report.iac_state_kms_drift_flags or self._last_report.servicemesh_mtls_netpol_flags or self._last_report.pki_cert_dnssec_flags or self._last_report.proxy_sslkeylog_dns_poison_flags or is_memory_write_tool(self._calls[-1].tool):
+            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or self._last_report.eval_beacon_flags or self._last_report.sql_db_flags or self._last_report.browser_cdp_flags or self._last_report.crypto_iam_flags or self._last_report.container_runtime_flags or self._last_report.host_persistence_flags or self._last_report.tunnel_listener_flags or self._last_report.tls_drift_flags or self._last_report.desktop_privacy_gui_flags or self._last_report.archive_symlink_ipc_flags or self._last_report.debugger_ptrace_ebpf_flags or self._last_report.log_audit_tamper_flags or self._last_report.imds_kubelet_lateral_flags or self._last_report.git_vcs_credential_hook_flags or self._last_report.ml_dropper_alias_shadow_flags or self._last_report.signature_sandbox_confinement_flags or self._last_report.pam_linker_capability_privilege_flags or self._last_report.netmount_kerberos_socket_flags or self._last_report.inspector_extension_hw_device_flags or self._last_report.spooler_mail_radio_flags or self._last_report.firmware_boot_keychain_flags or self._last_report.cicd_publish_release_flags or self._last_report.k8s_rbac_workload_flags or self._last_report.cloud_iam_sts_secret_flags or self._last_report.container_oci_supplychain_flags or self._last_report.iac_state_kms_drift_flags or self._last_report.servicemesh_mtls_netpol_flags or self._last_report.pki_cert_dnssec_flags or self._last_report.broker_queue_cache_flags or self._last_report.proxy_sslkeylog_dns_poison_flags or is_memory_write_tool(self._calls[-1].tool):
                 return self._last_report
         return self._evaluate(self._calls[-1], correlation_index=self._last_correlation_index)
 

@@ -16,7 +16,7 @@ from agentguard.guard import GuardConfig
 _MAX = 1024 * 1024
 _CORE = ("enable_mcp_firewall", "enable_dlp", "enable_ssrf_guard", "enable_tool_arg_firewall",
          "enable_supply_chain_guard", "enable_session_correlator", "enable_config_tamper_guard",
-         "enable_cloud_iac_guard", "enable_mcp_protocol_guard", "enable_delegation_guard", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "enable_browser_cdp_guard", "enable_crypto_signing_iam_guard", "enable_container_runtime_guard", "enable_host_persistence_guard", "enable_tunnel_listener_guard", "enable_tls_downgrade_drift_guard", "enable_desktop_privacy_gui_guard", "enable_archive_symlink_ipc_guard", "enable_debugger_ptrace_ebpf_guard", "enable_log_audit_tamper_guard", "enable_imds_kubelet_lateral_guard", "enable_git_vcs_credential_hook_guard", "enable_ml_dropper_alias_shadow_guard", "enable_proxy_sslkeylog_dns_poison_guard", "enable_signature_sandbox_confinement_guard", "enable_pam_linker_capability_privilege_guard", "enable_netmount_kerberos_socket_guard", "enable_inspector_extension_hw_device_guard", "enable_spooler_mail_radio_guard", "enable_firmware_boot_keychain_guard", "enable_cicd_publish_release_guard", "enable_k8s_rbac_workload_guard", "enable_cloud_iam_sts_secret_guard", "enable_container_oci_supplychain_guard", "enable_iac_state_kms_drift_guard", "enable_servicemesh_mtls_netpol_guard", "enable_pki_cert_dnssec_guard")
+         "enable_cloud_iac_guard", "enable_mcp_protocol_guard", "enable_delegation_guard", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "enable_browser_cdp_guard", "enable_crypto_signing_iam_guard", "enable_container_runtime_guard", "enable_host_persistence_guard", "enable_tunnel_listener_guard", "enable_tls_downgrade_drift_guard", "enable_desktop_privacy_gui_guard", "enable_archive_symlink_ipc_guard", "enable_debugger_ptrace_ebpf_guard", "enable_log_audit_tamper_guard", "enable_imds_kubelet_lateral_guard", "enable_git_vcs_credential_hook_guard", "enable_ml_dropper_alias_shadow_guard", "enable_proxy_sslkeylog_dns_poison_guard", "enable_signature_sandbox_confinement_guard", "enable_pam_linker_capability_privilege_guard", "enable_netmount_kerberos_socket_guard", "enable_inspector_extension_hw_device_guard", "enable_spooler_mail_radio_guard", "enable_firmware_boot_keychain_guard", "enable_cicd_publish_release_guard", "enable_k8s_rbac_workload_guard", "enable_cloud_iam_sts_secret_guard", "enable_container_oci_supplychain_guard", "enable_iac_state_kms_drift_guard", "enable_servicemesh_mtls_netpol_guard", "enable_pki_cert_dnssec_guard", "enable_broker_queue_cache_guard")
 
 
 def _canonical(value):
@@ -219,6 +219,8 @@ def load_verified_policy_bundle(path_or_dict, *, hmac_key=None, expected_sha256=
         config = {**config, "enable_servicemesh_mtls_netpol_guard": True}
     if isinstance(config, dict) and "enable_pki_cert_dnssec_guard" not in config:
         config = {**config, "enable_pki_cert_dnssec_guard": True}
+    if isinstance(config, dict) and "enable_broker_queue_cache_guard" not in config:
+        config = {**config, "enable_broker_queue_cache_guard": True}
     if isinstance(config, dict) and "enable_pam_linker_capability_privilege_guard" not in config:
         config = {**config, "enable_pam_linker_capability_privilege_guard": True}
     if isinstance(config, dict) and "enable_ml_dropper_alias_shadow_guard" not in config:

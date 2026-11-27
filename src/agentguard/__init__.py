@@ -14,6 +14,7 @@ Quick start::
 from agentguard.allowlist import Allowlist
 from agentguard.audit_chain import TamperEvidentAuditChain, verify_audit_chain
 from agentguard.detectors.archive_symlink_ipc_guard import scan_archive_symlink_ipc_call
+from agentguard.detectors.broker_queue_cache_guard import scan_broker_queue_cache_call
 from agentguard.detectors.browser_cdp_guard import scan_browser_cdp_call
 from agentguard.detectors.cicd_publish_release_guard import scan_cicd_publish_release_call
 from agentguard.detectors.cloud_iac_guard import scan_cloud_iac_call
@@ -95,7 +96,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "1.1.6"
+__version__ = "1.1.7"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -161,6 +162,7 @@ __all__ = [
     "scan_iac_state_kms_drift_call",
     "scan_servicemesh_mtls_netpol_call",
     "scan_pki_cert_dnssec_call",
+    "scan_broker_queue_cache_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",

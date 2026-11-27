@@ -143,8 +143,8 @@ def test_policy_posture_integrity():
     cfg = GuardConfig()
     posture = verify_defense_posture(cfg)
     assert posture["status"] == "HEALTHY"
-    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 34
-    assert audit_policy_drift(cfg)["core_switch_count"] == 34
+    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 35
+    assert audit_policy_drift(cfg)["core_switch_count"] == 35
     disabled = GuardConfig(enable_archive_symlink_ipc_guard=False)
     assert "disabled:enable_archive_symlink_ipc_guard" in audit_policy_drift(disabled)["findings"]
     assert load_verified_policy_bundle(export_policy_bundle(cfg, hmac_key="dummy"), hmac_key="dummy").enable_archive_symlink_ipc_guard
@@ -152,7 +152,7 @@ def test_policy_posture_integrity():
         load_verified_policy_bundle(export_policy_bundle(disabled, hmac_key="dummy"), hmac_key="dummy")
     assert verify_self_integrity(build_self_integrity_manifest())["ok"]
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
-    assert project["version"] == "1.0.4" and project["dependencies"] == []
+    assert project["version"] == "1.0.5" and project["dependencies"] == []
 
 
 @pytest.mark.parametrize("value", [0, 1, "false", None])

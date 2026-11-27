@@ -220,6 +220,11 @@ def cmd_check(args: argparse.Namespace) -> None:
         print("[agentguard] HALT: Spooler mail radio boundary", file=sys.stderr)
         sys.exit(2)
 
+    from agentguard.detectors.firmware_boot_keychain_guard import scan_firmware_boot_keychain_call
+    if scan_firmware_boot_keychain_call(tool, parsed_args):
+        print("[agentguard] HALT: Firmware boot keychain boundary", file=sys.stderr)
+        sys.exit(2)
+
     from agentguard.detectors.ml_dropper_alias_shadow_guard import scan_ml_dropper_alias_shadow_call
     if scan_ml_dropper_alias_shadow_call(tool, parsed_args):
         print("[agentguard] HALT: ML dropper boundary", file=sys.stderr)
@@ -1179,6 +1184,30 @@ def cmd_scan_spooler_mail_radio(args):
         sys.exit(2)
 
 
+def cmd_scan_firmware_keychain(args):
+    from dataclasses import asdict
+
+    from agentguard.guard import AgentGuard, GuardConfig
+    from agentguard.policy_bundle import _unique
+    from agentguard.sarif import export_sarif
+
+    try:
+        with open(args.file, encoding="utf-8") as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError("firmware boot keychain input size limit")
+        flags = AgentGuard(_policy_config(args) or GuardConfig()).scan_firmware_boot_keychain(
+            json.loads(raw, object_pairs_hook=_unique))
+    except (OSError, ValueError, TypeError, RecursionError):
+        print(json.dumps(export_sarif([], error=True) if args.format == "sarif"
+                         else {"ok": False, "error": "invalid firmware boot keychain envelope"}))
+        sys.exit(2)
+    print(json.dumps(export_sarif(flags) if args.format == "sarif"
+                     else {"ok": not flags, "flags": [asdict(f) for f in flags]}, sort_keys=True))
+    if flags:
+        sys.exit(2)
+
+
 def cmd_audit_drift(args):
     from agentguard.guard import GuardConfig
     from agentguard.policy_bundle import _unique
@@ -1428,6 +1457,9 @@ def main() -> None:
     p_spooler_mail_radio = sub.add_parser("scan-spooler-mail-radio", help="scan spooler mail radio boundaries offline")
     p_spooler_mail_radio.add_argument("file")
     p_spooler_mail_radio.add_argument("--format", choices=("json", "sarif"), default="json")
+    p_firmware_keychain = sub.add_parser("scan-firmware-keychain", help="scan firmware boot keychain boundaries offline")
+    p_firmware_keychain.add_argument("file")
+    p_firmware_keychain.add_argument("--format", choices=("json", "sarif"), default="json")
     p_tls = sub.add_parser("scan-tls-drift", help="scan TLS and policy downgrade offline")
     p_tls.add_argument("file")
     p_tls.add_argument("--format", choices=("json", "sarif"), default="json")
@@ -1476,7 +1508,7 @@ def main() -> None:
     p_export.add_argument("--output", required=True)
     p_export.add_argument("--rules-file")
     p_export.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
-    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_browser, p_crypto, p_container, p_persistence, p_tunnel, p_tls, p_desktop, p_archive, p_debugger, p_log_tamper, p_imds_lateral, p_git_vcs, p_ml_dropper, p_proxy_dns, p_confinement, p_pam_privilege, p_netmount_kerberos, p_inspector_hw, p_spooler_mail_radio, p_doctor):
+    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_browser, p_crypto, p_container, p_persistence, p_tunnel, p_tls, p_desktop, p_archive, p_debugger, p_log_tamper, p_imds_lateral, p_git_vcs, p_ml_dropper, p_proxy_dns, p_confinement, p_pam_privilege, p_netmount_kerberos, p_inspector_hw, p_spooler_mail_radio, p_firmware_keychain, p_doctor):
         p.add_argument("--policy-bundle")
         p.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
         p.add_argument("--policy-sha256")
@@ -1516,6 +1548,7 @@ def main() -> None:
         "scan-netmount-kerberos": cmd_scan_netmount_kerberos,
         "scan-inspector-hw": cmd_scan_inspector_hw,
         "scan-spooler-mail-radio": cmd_scan_spooler_mail_radio,
+        "scan-firmware-keychain": cmd_scan_firmware_keychain,
         "audit-drift": cmd_audit_drift,
         "export-integrity": cmd_integrity,
         "verify-integrity": cmd_integrity,

@@ -469,6 +469,15 @@ class ServicemeshMtlsNetpolFlag:
 
 
 @dataclass
+class PkiCertDnssecFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -523,6 +532,7 @@ class AgentReport:
     container_oci_supplychain_flags: list[ContainerOciSupplychainFlag] = field(default_factory=list)
     iac_state_kms_drift_flags: list[IacStateKmsDriftFlag] = field(default_factory=list)
     servicemesh_mtls_netpol_flags: list[ServicemeshMtlsNetpolFlag] = field(default_factory=list)
+    pki_cert_dnssec_flags: list[PkiCertDnssecFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -593,6 +603,7 @@ class AgentReport:
             "container_oci_supplychain_flags": [asdict(f) for f in self.container_oci_supplychain_flags],
             "iac_state_kms_drift_flags": [asdict(f) for f in self.iac_state_kms_drift_flags],
             "servicemesh_mtls_netpol_flags": [asdict(f) for f in self.servicemesh_mtls_netpol_flags],
+            "pki_cert_dnssec_flags": [asdict(f) for f in self.pki_cert_dnssec_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

@@ -135,6 +135,7 @@ if _FASTAPI_AVAILABLE:
         container_oci_supplychain_flags: list[dict[str, Any]] = []
         iac_state_kms_drift_flags: list[dict[str, Any]] = []
         servicemesh_mtls_netpol_flags: list[dict[str, Any]] = []
+        pki_cert_dnssec_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -192,6 +193,7 @@ def _to_status(guard: AgentGuard) -> Any:
         container_oci_supplychain_flags=[asdict(f) for f in report.container_oci_supplychain_flags],
         iac_state_kms_drift_flags=[asdict(f) for f in report.iac_state_kms_drift_flags],
         servicemesh_mtls_netpol_flags=[asdict(f) for f in report.servicemesh_mtls_netpol_flags],
+        pki_cert_dnssec_flags=[asdict(f) for f in report.pki_cert_dnssec_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -212,7 +214,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="1.1.5",
+        version="1.1.6",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -764,6 +766,22 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             flags = _get_session(session).scan_servicemesh_mtls_netpol(body)
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid Service-Mesh mTLS NetPol envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/pki-dnssec/scan")
+    async def scan_pki_dnssec(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("PKI Cert DNSSEC input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_pki_cert_dnssec(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid PKI Cert DNSSEC envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/v1/drift/audit")

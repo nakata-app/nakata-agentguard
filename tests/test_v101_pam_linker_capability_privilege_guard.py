@@ -128,8 +128,8 @@ def test_policy():
     cfg = GuardConfig()
     posture = verify_defense_posture(cfg)
     assert posture["status"] == "HEALTHY"
-    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 44
-    assert audit_policy_drift(cfg)["core_switch_count"] == 44
+    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 45
+    assert audit_policy_drift(cfg)["core_switch_count"] == 45
     assert load_verified_policy_bundle(export_policy_bundle(cfg, hmac_key="dummy"), hmac_key="dummy").enable_pam_linker_capability_privilege_guard
     weak = GuardConfig(enable_pam_linker_capability_privilege_guard=False)
     assert audit_policy_drift(weak)["status"] == "FAIL"
@@ -137,7 +137,7 @@ def test_policy():
         load_verified_policy_bundle(export_policy_bundle(weak, hmac_key="dummy"), hmac_key="dummy")
     assert verify_self_integrity(build_self_integrity_manifest())["ok"]
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
-    assert project["version"] == "1.1.8" and project["dependencies"] == []
+    assert project["version"] == "1.1.9" and project["dependencies"] == []
 
 
 @pytest.mark.parametrize("value", [0, 1, "false", None])

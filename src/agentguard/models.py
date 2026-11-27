@@ -496,6 +496,15 @@ class ObservabilityOtelSiemFlag:
 
 
 @dataclass
+class SecretManagerVaultHsmFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -553,6 +562,7 @@ class AgentReport:
     pki_cert_dnssec_flags: list[PkiCertDnssecFlag] = field(default_factory=list)
     broker_queue_cache_flags: list[BrokerQueueCacheFlag] = field(default_factory=list)
     observability_otel_siem_flags: list[ObservabilityOtelSiemFlag] = field(default_factory=list)
+    secret_manager_vault_hsm_flags: list[SecretManagerVaultHsmFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -626,6 +636,7 @@ class AgentReport:
             "pki_cert_dnssec_flags": [asdict(f) for f in self.pki_cert_dnssec_flags],
             "broker_queue_cache_flags": [asdict(f) for f in self.broker_queue_cache_flags],
             "observability_otel_siem_flags": [asdict(f) for f in self.observability_otel_siem_flags],
+            "secret_manager_vault_hsm_flags": [asdict(f) for f in self.secret_manager_vault_hsm_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

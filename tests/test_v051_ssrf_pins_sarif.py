@@ -267,7 +267,7 @@ def test_sarif_structure_and_determinism():
     assert sarif["version"] == "2.1.0" and sarif["$schema"].endswith("sarif-2.1.0.json")
     run = sarif["runs"][0]
     driver = run["tool"]["driver"]
-    assert driver["name"] == "nakata-agentguard" and driver["version"] == "1.1.8"
+    assert driver["name"] == "nakata-agentguard" and driver["version"] == "1.1.9"
     assert len(driver["rules"]) == len(run["results"]) == 3
     for result in run["results"]:
         rule = driver["rules"][result["ruleIndex"]]

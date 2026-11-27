@@ -505,6 +505,15 @@ class SecretManagerVaultHsmFlag:
 
 
 @dataclass
+class IdentitySsoOauthSamlFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -563,6 +572,7 @@ class AgentReport:
     broker_queue_cache_flags: list[BrokerQueueCacheFlag] = field(default_factory=list)
     observability_otel_siem_flags: list[ObservabilityOtelSiemFlag] = field(default_factory=list)
     secret_manager_vault_hsm_flags: list[SecretManagerVaultHsmFlag] = field(default_factory=list)
+    identity_sso_oauth_saml_flags: list[IdentitySsoOauthSamlFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -637,6 +647,7 @@ class AgentReport:
             "broker_queue_cache_flags": [asdict(f) for f in self.broker_queue_cache_flags],
             "observability_otel_siem_flags": [asdict(f) for f in self.observability_otel_siem_flags],
             "secret_manager_vault_hsm_flags": [asdict(f) for f in self.secret_manager_vault_hsm_flags],
+            "identity_sso_oauth_saml_flags": [asdict(f) for f in self.identity_sso_oauth_saml_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

@@ -225,7 +225,7 @@ def test_audit_and_sarif(tmp_path):
     assert verify_audit_chain(path)[0]
     result = export_sarif(flags)["runs"][0]
     assert result["results"][0]["ruleId"] == "mcp_protocol_tokens"
-    assert result["tool"]["driver"]["version"] == "1.1.9"
+    assert result["tool"]["driver"]["version"] == "1.2.0"
 
 
 @pytest.mark.parametrize("fmt", ["json", "sarif"])

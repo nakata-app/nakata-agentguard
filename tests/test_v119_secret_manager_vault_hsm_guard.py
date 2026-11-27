@@ -111,14 +111,14 @@ TOOLS = ["bash", "shell", "mcp__ops__exec", "run_command"]
 
 def test_version_core_switch_and_zero_deps():
     data = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
-    assert data["version"] == __version__ == "1.1.9"
+    assert data["version"] == __version__ == "1.2.0"
     assert data["dependencies"] == []
     assert "enable_secret_manager_vault_hsm_guard" in _CORE
     cfg = GuardConfig()
     posture = verify_defense_posture(cfg)
     assert posture["status"] == "HEALTHY"
-    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 45
-    assert audit_policy_drift(cfg)["core_switch_count"] == 45
+    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 46
+    assert audit_policy_drift(cfg)["core_switch_count"] == 46
     assert cfg.enable_secret_manager_vault_hsm_guard is True
     assert verify_defense_posture(GuardConfig(enable_secret_manager_vault_hsm_guard=False))["status"] != "HEALTHY"
 
@@ -186,7 +186,7 @@ def test_guard_audit_sarif_policy_bundle_cli_and_server(tmp_path):
     assert json.loads(audit_path.read_text().splitlines()[-1])["summary_counts"]["secret_manager_vault_hsm_count"] == 1
 
     sarif = export_sarif(report)
-    assert sarif["runs"][0]["tool"]["driver"]["version"] == "1.1.9"
+    assert sarif["runs"][0]["tool"]["driver"]["version"] == "1.2.0"
     assert any(r["ruleId"] == VAULT_OP_EXFIL for r in sarif["runs"][0]["results"])
 
     assert scan_secret_manager_vault_hsm_call("vault", {"action": "kv", "flags": ["get", "secret/a"]})

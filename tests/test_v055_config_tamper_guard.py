@@ -249,13 +249,13 @@ def test_sarif(tool, args, cwe):
     run = export_sarif(flag)["runs"][0]
     assert run["results"][0]["partialFingerprints"]["sha256"] == flag.fingerprint
     assert "external/cwe/" + cwe.lower() in run["tool"]["driver"]["rules"][0]["properties"]["tags"]
-    assert run["tool"]["driver"]["version"] == "1.1.4"
+    assert run["tool"]["driver"]["version"] == "1.1.5"
 
 
 def test_dependencies():
     data = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())
     assert data["project"]["dependencies"] == []
-    assert data["project"]["version"] == __version__ == "1.1.4"
+    assert data["project"]["version"] == __version__ == "1.1.5"
 
 
 

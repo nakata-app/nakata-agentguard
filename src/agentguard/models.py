@@ -460,6 +460,15 @@ class IacStateKmsDriftFlag:
 
 
 @dataclass
+class ServicemeshMtlsNetpolFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -513,6 +522,7 @@ class AgentReport:
     cloud_iam_sts_secret_flags: list[CloudIamStsSecretFlag] = field(default_factory=list)
     container_oci_supplychain_flags: list[ContainerOciSupplychainFlag] = field(default_factory=list)
     iac_state_kms_drift_flags: list[IacStateKmsDriftFlag] = field(default_factory=list)
+    servicemesh_mtls_netpol_flags: list[ServicemeshMtlsNetpolFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -582,6 +592,7 @@ class AgentReport:
             "cloud_iam_sts_secret_flags": [asdict(f) for f in self.cloud_iam_sts_secret_flags],
             "container_oci_supplychain_flags": [asdict(f) for f in self.container_oci_supplychain_flags],
             "iac_state_kms_drift_flags": [asdict(f) for f in self.iac_state_kms_drift_flags],
+            "servicemesh_mtls_netpol_flags": [asdict(f) for f in self.servicemesh_mtls_netpol_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

@@ -41,6 +41,7 @@ from agentguard.detectors.ml_dropper_alias_shadow_guard import scan_ml_dropper_a
 from agentguard.detectors.netmount_kerberos_socket_guard import scan_netmount_kerberos_socket_call
 from agentguard.detectors.pam_linker_capability_privilege_guard import scan_pam_linker_capability_privilege_call
 from agentguard.detectors.proxy_sslkeylog_dns_poison_guard import scan_proxy_sslkeylog_dns_poison_call
+from agentguard.detectors.servicemesh_mtls_netpol_guard import scan_servicemesh_mtls_netpol_call
 from agentguard.detectors.session_correlator import SessionExfilCorrelator
 from agentguard.detectors.signature_sandbox_confinement_guard import scan_signature_sandbox_confinement_call
 from agentguard.detectors.spooler_mail_radio_guard import scan_spooler_mail_radio_call
@@ -93,7 +94,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "1.1.4"
+__version__ = "1.1.5"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -157,6 +158,7 @@ __all__ = [
     "scan_cloud_iam_sts_secret_call",
     "scan_container_oci_supplychain_call",
     "scan_iac_state_kms_drift_call",
+    "scan_servicemesh_mtls_netpol_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",

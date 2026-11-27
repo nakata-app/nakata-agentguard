@@ -17,6 +17,7 @@ from agentguard.detectors.archive_symlink_ipc_guard import scan_archive_symlink_
 from agentguard.detectors.browser_cdp_guard import scan_browser_cdp_call
 from agentguard.detectors.cicd_publish_release_guard import scan_cicd_publish_release_call
 from agentguard.detectors.cloud_iac_guard import scan_cloud_iac_call
+from agentguard.detectors.cloud_iam_sts_secret_guard import scan_cloud_iam_sts_secret_call
 from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
 from agentguard.detectors.container_runtime_guard import scan_container_runtime_call
 from agentguard.detectors.crypto_signing_iam_guard import scan_crypto_signing_iam_call
@@ -90,7 +91,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "1.1.1"
+__version__ = "1.1.2"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -151,6 +152,7 @@ __all__ = [
     "scan_firmware_boot_keychain_call",
     "scan_cicd_publish_release_call",
     "scan_k8s_rbac_workload_call",
+    "scan_cloud_iam_sts_secret_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",

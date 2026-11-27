@@ -131,8 +131,8 @@ def test_policy():
     cfg = GuardConfig()
     posture = verify_defense_posture(cfg)
     assert posture["status"] == "HEALTHY"
-    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 37
-    assert audit_policy_drift(cfg)["core_switch_count"] == 37
+    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 38
+    assert audit_policy_drift(cfg)["core_switch_count"] == 38
     assert load_verified_policy_bundle(
         export_policy_bundle(cfg, hmac_key="dummy"), hmac_key="dummy"
     ).enable_firmware_boot_keychain_guard
@@ -142,7 +142,7 @@ def test_policy():
         load_verified_policy_bundle(export_policy_bundle(weak, hmac_key="dummy"), hmac_key="dummy")
     assert verify_self_integrity(build_self_integrity_manifest())["ok"]
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
-    assert project["version"] == __version__ == "1.1.1" and project["dependencies"] == []
+    assert project["version"] == __version__ == "1.1.2" and project["dependencies"] == []
 
 
 @pytest.mark.parametrize("value", [0, 1, "false", None])

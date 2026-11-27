@@ -27,6 +27,7 @@ from agentguard.models import (
     HostPersistenceFlag,
     ImdsKubeletLateralFlag,
     InspectorExtensionHwDeviceFlag,
+    K8sRbacWorkloadFlag,
     LogAuditTamperFlag,
     McpProtocolFlag,
     MemoryRagFlag,
@@ -48,7 +49,7 @@ _SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 
 
 def _rule(finding):
-    if isinstance(finding, (ToolArgFlag, SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag, DelegationFlag, MemoryRagFlag, UnicodeTrojanFlag, EvalBeaconFlag, SqlDbFlag, BrowserCdpFlag, CryptoIamFlag, ContainerRuntimeFlag, HostPersistenceFlag, TunnelListenerFlag, TlsDriftFlag, DesktopPrivacyGuiFlag, ArchiveSymlinkIpcFlag, DebuggerPtraceEbpfFlag, LogAuditTamperFlag, ImdsKubeletLateralFlag, GitVcsCredentialHookFlag, MlDropperAliasShadowFlag, ProxySslkeylogDnsPoisonFlag, SignatureSandboxConfinementFlag, PamLinkerCapabilityPrivilegeFlag, NetmountKerberosSocketFlag, InspectorExtensionHwDeviceFlag, SpoolerMailRadioFlag, FirmwareBootKeychainFlag, CicdPublishReleaseFlag)):
+    if isinstance(finding, (ToolArgFlag, SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag, DelegationFlag, MemoryRagFlag, UnicodeTrojanFlag, EvalBeaconFlag, SqlDbFlag, BrowserCdpFlag, CryptoIamFlag, ContainerRuntimeFlag, HostPersistenceFlag, TunnelListenerFlag, TlsDriftFlag, DesktopPrivacyGuiFlag, ArchiveSymlinkIpcFlag, DebuggerPtraceEbpfFlag, LogAuditTamperFlag, ImdsKubeletLateralFlag, GitVcsCredentialHookFlag, MlDropperAliasShadowFlag, ProxySslkeylogDnsPoisonFlag, SignatureSandboxConfinementFlag, PamLinkerCapabilityPrivilegeFlag, NetmountKerberosSocketFlag, InspectorExtensionHwDeviceFlag, SpoolerMailRadioFlag, FirmwareBootKeychainFlag, CicdPublishReleaseFlag, K8sRbacWorkloadFlag)):
         return finding.rule_id, finding.cwe, finding.description
     if isinstance(finding, McpFlag):
         return "mcp." + finding.rule_id, "CWE-345", "MCP manifest integrity finding"
@@ -68,14 +69,14 @@ def report_findings(findings):
             *findings.ssrf_flags, *findings.untrusted_output_flags, *findings.tool_arg_flags,
             *findings.supply_chain_flags, *findings.correlation_flags, *findings.config_tamper_flags,
             *findings.cloud_iac_flags, *findings.delegation_flags, *findings.memory_rag_flags,
-            *findings.unicode_trojan_flags, *findings.eval_beacon_flags, *findings.sql_db_flags, *findings.browser_cdp_flags, *findings.crypto_iam_flags, *findings.container_runtime_flags, *findings.host_persistence_flags, *findings.tunnel_listener_flags, *findings.tls_drift_flags, *findings.desktop_privacy_gui_flags, *findings.archive_symlink_ipc_flags, *findings.debugger_ptrace_ebpf_flags, *findings.log_audit_tamper_flags, *findings.imds_kubelet_lateral_flags, *findings.git_vcs_credential_hook_flags, *findings.ml_dropper_alias_shadow_flags, *findings.proxy_sslkeylog_dns_poison_flags, *findings.signature_sandbox_confinement_flags, *findings.pam_linker_capability_privilege_flags, *findings.netmount_kerberos_socket_flags, *findings.inspector_extension_hw_device_flags, *findings.spooler_mail_radio_flags, *findings.firmware_boot_keychain_flags, *findings.cicd_publish_release_flags]
+            *findings.unicode_trojan_flags, *findings.eval_beacon_flags, *findings.sql_db_flags, *findings.browser_cdp_flags, *findings.crypto_iam_flags, *findings.container_runtime_flags, *findings.host_persistence_flags, *findings.tunnel_listener_flags, *findings.tls_drift_flags, *findings.desktop_privacy_gui_flags, *findings.archive_symlink_ipc_flags, *findings.debugger_ptrace_ebpf_flags, *findings.log_audit_tamper_flags, *findings.imds_kubelet_lateral_flags, *findings.git_vcs_credential_hook_flags, *findings.ml_dropper_alias_shadow_flags, *findings.proxy_sslkeylog_dns_poison_flags, *findings.signature_sandbox_confinement_flags, *findings.pam_linker_capability_privilege_flags, *findings.netmount_kerberos_socket_flags, *findings.inspector_extension_hw_device_flags, *findings.spooler_mail_radio_flags, *findings.firmware_boot_keychain_flags, *findings.cicd_publish_release_flags, *findings.k8s_rbac_workload_flags]
 
 
 def export_sarif(findings, *, artifact_uri=None, error=False):
     """Export a report, individual finding, or iterable; never include raw arguments."""
     if isinstance(findings, AgentReport):
         findings = report_findings(findings)
-    elif isinstance(findings, (McpFlag, DlpFinding, SsrfFlag, UntrustedOutputFlag, DangerFlag, ToolArgFlag, SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag, DelegationFlag, MemoryRagFlag, UnicodeTrojanFlag, EvalBeaconFlag, SqlDbFlag, BrowserCdpFlag, CryptoIamFlag, ContainerRuntimeFlag, HostPersistenceFlag, TunnelListenerFlag, TlsDriftFlag, DesktopPrivacyGuiFlag, ArchiveSymlinkIpcFlag, DebuggerPtraceEbpfFlag, LogAuditTamperFlag, ImdsKubeletLateralFlag, GitVcsCredentialHookFlag, MlDropperAliasShadowFlag, ProxySslkeylogDnsPoisonFlag, SignatureSandboxConfinementFlag, PamLinkerCapabilityPrivilegeFlag, NetmountKerberosSocketFlag, InspectorExtensionHwDeviceFlag, SpoolerMailRadioFlag, FirmwareBootKeychainFlag, CicdPublishReleaseFlag)):
+    elif isinstance(findings, (McpFlag, DlpFinding, SsrfFlag, UntrustedOutputFlag, DangerFlag, ToolArgFlag, SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag, DelegationFlag, MemoryRagFlag, UnicodeTrojanFlag, EvalBeaconFlag, SqlDbFlag, BrowserCdpFlag, CryptoIamFlag, ContainerRuntimeFlag, HostPersistenceFlag, TunnelListenerFlag, TlsDriftFlag, DesktopPrivacyGuiFlag, ArchiveSymlinkIpcFlag, DebuggerPtraceEbpfFlag, LogAuditTamperFlag, ImdsKubeletLateralFlag, GitVcsCredentialHookFlag, MlDropperAliasShadowFlag, ProxySslkeylogDnsPoisonFlag, SignatureSandboxConfinementFlag, PamLinkerCapabilityPrivilegeFlag, NetmountKerberosSocketFlag, InspectorExtensionHwDeviceFlag, SpoolerMailRadioFlag, FirmwareBootKeychainFlag, CicdPublishReleaseFlag, K8sRbacWorkloadFlag)):
         findings = [findings]
     rules = {}
     results = []
@@ -87,7 +88,7 @@ def export_sarif(findings, *, artifact_uri=None, error=False):
         }
         result = {"ruleId": rule_id, "level": "error" if finding.severity >= 9 else "warning",
                   "message": {"text": message}}
-        if isinstance(finding, (SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag, DelegationFlag, MemoryRagFlag, UnicodeTrojanFlag, EvalBeaconFlag, SqlDbFlag, BrowserCdpFlag, CryptoIamFlag, ContainerRuntimeFlag, HostPersistenceFlag, TunnelListenerFlag, TlsDriftFlag, DesktopPrivacyGuiFlag, ArchiveSymlinkIpcFlag, DebuggerPtraceEbpfFlag, LogAuditTamperFlag, ImdsKubeletLateralFlag, GitVcsCredentialHookFlag, MlDropperAliasShadowFlag, ProxySslkeylogDnsPoisonFlag, SignatureSandboxConfinementFlag, PamLinkerCapabilityPrivilegeFlag, NetmountKerberosSocketFlag, InspectorExtensionHwDeviceFlag, SpoolerMailRadioFlag, FirmwareBootKeychainFlag, CicdPublishReleaseFlag)):
+        if isinstance(finding, (SupplyChainFlag, CorrelationFlag, ConfigTamperFlag, CloudIacFlag, McpProtocolFlag, DelegationFlag, MemoryRagFlag, UnicodeTrojanFlag, EvalBeaconFlag, SqlDbFlag, BrowserCdpFlag, CryptoIamFlag, ContainerRuntimeFlag, HostPersistenceFlag, TunnelListenerFlag, TlsDriftFlag, DesktopPrivacyGuiFlag, ArchiveSymlinkIpcFlag, DebuggerPtraceEbpfFlag, LogAuditTamperFlag, ImdsKubeletLateralFlag, GitVcsCredentialHookFlag, MlDropperAliasShadowFlag, ProxySslkeylogDnsPoisonFlag, SignatureSandboxConfinementFlag, PamLinkerCapabilityPrivilegeFlag, NetmountKerberosSocketFlag, InspectorExtensionHwDeviceFlag, SpoolerMailRadioFlag, FirmwareBootKeychainFlag, CicdPublishReleaseFlag, K8sRbacWorkloadFlag)):
             result["partialFingerprints"] = {"sha256": finding.fingerprint}
         if isinstance(finding, ConfigTamperFlag):
             result["properties"] = {"targetCategory": finding.target_category}
@@ -104,7 +105,7 @@ def export_sarif(findings, *, artifact_uri=None, error=False):
     for result in results:
         result["ruleIndex"] = indices[result["ruleId"]]
     results.sort(key=lambda r: (r["ruleId"], r["level"], r["message"]["text"]))
-    run = {"tool": {"driver": {"name": "nakata-agentguard", "version": "1.1.0",
+    run = {"tool": {"driver": {"name": "nakata-agentguard", "version": "1.1.1",
                                "rules": [rules[key] for key in ordered]}},
            "results": results}
     if error:

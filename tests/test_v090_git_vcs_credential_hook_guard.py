@@ -135,8 +135,8 @@ def test_policy():
     cfg = GuardConfig()
     posture = verify_defense_posture(cfg)
     assert posture["status"] == "HEALTHY"
-    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 36
-    assert audit_policy_drift(cfg)["core_switch_count"] == 36
+    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 37
+    assert audit_policy_drift(cfg)["core_switch_count"] == 37
     assert load_verified_policy_bundle(export_policy_bundle(cfg, hmac_key="dummy"), hmac_key="dummy").enable_git_vcs_credential_hook_guard
     for weakened in (GuardConfig(enable_git_vcs_credential_hook_guard=False), GuardConfig(allow_untainted_git_force_push=True)):
         assert audit_policy_drift(weakened)["status"] == "FAIL"
@@ -144,7 +144,7 @@ def test_policy():
             load_verified_policy_bundle(export_policy_bundle(weakened, hmac_key="dummy"), hmac_key="dummy")
     assert verify_self_integrity(build_self_integrity_manifest())["ok"]
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
-    assert project["version"] == "1.1.0" and project["dependencies"] == []
+    assert project["version"] == "1.1.1" and project["dependencies"] == []
 
 
 @pytest.mark.parametrize("field", ["enable_git_vcs_credential_hook_guard", "allow_untainted_git_force_push"])

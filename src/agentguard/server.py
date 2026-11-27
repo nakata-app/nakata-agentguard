@@ -130,6 +130,7 @@ if _FASTAPI_AVAILABLE:
         spooler_mail_radio_flags: list[dict[str, Any]] = []
         firmware_boot_keychain_flags: list[dict[str, Any]] = []
         cicd_publish_release_flags: list[dict[str, Any]] = []
+        k8s_rbac_workload_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -182,6 +183,7 @@ def _to_status(guard: AgentGuard) -> Any:
         spooler_mail_radio_flags=[asdict(f) for f in report.spooler_mail_radio_flags],
         firmware_boot_keychain_flags=[asdict(f) for f in report.firmware_boot_keychain_flags],
         cicd_publish_release_flags=[asdict(f) for f in report.cicd_publish_release_flags],
+        k8s_rbac_workload_flags=[asdict(f) for f in report.k8s_rbac_workload_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -202,7 +204,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="1.1.0",
+        version="1.1.1",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -674,6 +676,22 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             flags = _get_session(session).scan_cicd_publish_release(body)
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid CI/CD publish release envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/k8s-rbac/scan")
+    async def scan_k8s_rbac(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("Kubernetes RBAC workload input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_k8s_rbac_workload(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid Kubernetes RBAC workload envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/v1/drift/audit")

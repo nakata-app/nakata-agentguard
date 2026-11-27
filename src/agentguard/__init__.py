@@ -29,6 +29,7 @@ from agentguard.detectors.git_vcs_credential_hook_guard import scan_git_vcs_cred
 from agentguard.detectors.host_persistence_guard import scan_host_persistence_call
 from agentguard.detectors.imds_kubelet_lateral_guard import scan_imds_kubelet_lateral_call
 from agentguard.detectors.inspector_extension_hw_device_guard import scan_inspector_extension_hw_device_call
+from agentguard.detectors.k8s_rbac_workload_guard import scan_k8s_rbac_workload_call
 from agentguard.detectors.log_audit_tamper_guard import scan_log_audit_tamper_call
 from agentguard.detectors.mcp_firewall import McpFirewall, McpFlag
 from agentguard.detectors.mcp_protocol_guard import scan_mcp_protocol_message
@@ -89,7 +90,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -149,6 +150,7 @@ __all__ = [
     "scan_spooler_mail_radio_call",
     "scan_firmware_boot_keychain_call",
     "scan_cicd_publish_release_call",
+    "scan_k8s_rbac_workload_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",

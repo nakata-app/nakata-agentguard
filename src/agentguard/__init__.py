@@ -29,6 +29,7 @@ from agentguard.detectors.eval_beacon_guard import scan_eval_and_beacon
 from agentguard.detectors.firmware_boot_keychain_guard import scan_firmware_boot_keychain_call
 from agentguard.detectors.git_vcs_credential_hook_guard import scan_git_vcs_credential_hook_call
 from agentguard.detectors.host_persistence_guard import scan_host_persistence_call
+from agentguard.detectors.iac_state_kms_drift_guard import scan_iac_state_kms_drift_call
 from agentguard.detectors.imds_kubelet_lateral_guard import scan_imds_kubelet_lateral_call
 from agentguard.detectors.inspector_extension_hw_device_guard import scan_inspector_extension_hw_device_call
 from agentguard.detectors.k8s_rbac_workload_guard import scan_k8s_rbac_workload_call
@@ -92,7 +93,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "1.1.3"
+__version__ = "1.1.4"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -155,6 +156,7 @@ __all__ = [
     "scan_k8s_rbac_workload_call",
     "scan_cloud_iam_sts_secret_call",
     "scan_container_oci_supplychain_call",
+    "scan_iac_state_kms_drift_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",

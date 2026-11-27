@@ -187,8 +187,8 @@ def test_policy():
     cfg = GuardConfig()
     posture = verify_defense_posture(cfg)
     assert posture["status"] == "HEALTHY"
-    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 39
-    assert audit_policy_drift(cfg)["core_switch_count"] == 39
+    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 40
+    assert audit_policy_drift(cfg)["core_switch_count"] == 40
     assert audit_policy_drift(cfg, {"SSLKEYLOGFILE": "/tmp/DUMMY"})["status"] == "FAIL"
     assert load_verified_policy_bundle(export_policy_bundle(cfg, hmac_key="dummy"), hmac_key="dummy").enable_proxy_sslkeylog_dns_poison_guard
     weak = GuardConfig(enable_proxy_sslkeylog_dns_poison_guard=False)
@@ -197,7 +197,7 @@ def test_policy():
         load_verified_policy_bundle(export_policy_bundle(weak, hmac_key="dummy"), hmac_key="dummy")
     assert verify_self_integrity(build_self_integrity_manifest())["ok"]
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
-    assert project["version"] == "1.1.3" and project["dependencies"] == []
+    assert project["version"] == "1.1.4" and project["dependencies"] == []
 
 
 @pytest.mark.parametrize("value", [0, 1, "false", None])

@@ -451,6 +451,15 @@ class ContainerOciSupplychainFlag:
 
 
 @dataclass
+class IacStateKmsDriftFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -503,6 +512,7 @@ class AgentReport:
     k8s_rbac_workload_flags: list[K8sRbacWorkloadFlag] = field(default_factory=list)
     cloud_iam_sts_secret_flags: list[CloudIamStsSecretFlag] = field(default_factory=list)
     container_oci_supplychain_flags: list[ContainerOciSupplychainFlag] = field(default_factory=list)
+    iac_state_kms_drift_flags: list[IacStateKmsDriftFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -571,6 +581,7 @@ class AgentReport:
             "k8s_rbac_workload_flags": [asdict(f) for f in self.k8s_rbac_workload_flags],
             "cloud_iam_sts_secret_flags": [asdict(f) for f in self.cloud_iam_sts_secret_flags],
             "container_oci_supplychain_flags": [asdict(f) for f in self.container_oci_supplychain_flags],
+            "iac_state_kms_drift_flags": [asdict(f) for f in self.iac_state_kms_drift_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

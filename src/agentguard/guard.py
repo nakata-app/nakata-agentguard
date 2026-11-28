@@ -21,6 +21,7 @@ from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
 from agentguard.detectors.container_oci_supplychain_guard import scan_container_oci_supplychain_call
 from agentguard.detectors.container_runtime_guard import scan_container_runtime_call
 from agentguard.detectors.crypto_signing_iam_guard import scan_crypto_signing_iam_call
+from agentguard.detectors.datawarehouse_lakehouse_etl_guard import scan_datawarehouse_lakehouse_etl_call
 from agentguard.detectors.debugger_ptrace_ebpf_guard import enables_core_dump, scan_debugger_ptrace_ebpf_call
 from agentguard.detectors.desktop_privacy_gui_guard import scan_desktop_privacy_gui_call
 from agentguard.detectors.dlp import SecretDlpScanner
@@ -170,6 +171,7 @@ class GuardConfig:
     enable_secret_manager_vault_hsm_guard: bool = True
     enable_identity_sso_oauth_saml_guard: bool = True
     enable_apigw_waf_cdn_ratelimit_guard: bool = True
+    enable_datawarehouse_lakehouse_etl_guard: bool = True
     allow_untainted_git_force_push: bool = False
     allow_untainted_screen_capture: bool = False
     allow_public_listener_binds: bool = False
@@ -220,6 +222,8 @@ class GuardConfig:
             raise ValueError("invalid Identity SSO OAuth SAML configuration")
         if type(self.enable_apigw_waf_cdn_ratelimit_guard) is not bool:
             raise ValueError("invalid API-Gateway WAF CDN Rate-Limit configuration")
+        if type(self.enable_datawarehouse_lakehouse_etl_guard) is not bool:
+            raise ValueError("invalid Data-Warehouse Lakehouse ETL configuration")
         if type(self.enable_pam_linker_capability_privilege_guard) is not bool:
             raise ValueError("invalid PAM linker capability privilege configuration")
         if type(self.enable_ml_dropper_alias_shadow_guard) is not bool or type(self.enable_git_vcs_credential_hook_guard) is not bool or type(self.allow_untainted_git_force_push) is not bool:
@@ -304,7 +308,7 @@ class GuardConfig:
             kwargs["ssrf_allow_hosts"] = hosts
         for key in ("enable_tool_arg_firewall", "allow_shell_operators", "enable_supply_chain_guard", "enable_session_correlator",
                     "enable_config_tamper_guard", "allow_control_plane_writes", "enable_cloud_iac_guard",
-                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "allow_destructive_db_ops", "enable_browser_cdp_guard", "allow_loopback_browser_targets", "enable_crypto_signing_iam_guard", "enable_container_runtime_guard", "enable_host_persistence_guard", "enable_tunnel_listener_guard", "enable_tls_downgrade_drift_guard", "allow_public_listener_binds", "enable_desktop_privacy_gui_guard", "enable_archive_symlink_ipc_guard", "enable_debugger_ptrace_ebpf_guard", "enable_log_audit_tamper_guard", "enable_imds_kubelet_lateral_guard", "enable_git_vcs_credential_hook_guard", "enable_ml_dropper_alias_shadow_guard", "enable_proxy_sslkeylog_dns_poison_guard", "enable_signature_sandbox_confinement_guard", "enable_pam_linker_capability_privilege_guard", "enable_netmount_kerberos_socket_guard", "enable_inspector_extension_hw_device_guard", "enable_spooler_mail_radio_guard", "enable_firmware_boot_keychain_guard", "enable_cicd_publish_release_guard", "enable_k8s_rbac_workload_guard", "enable_cloud_iam_sts_secret_guard", "enable_container_oci_supplychain_guard", "enable_iac_state_kms_drift_guard", "enable_servicemesh_mtls_netpol_guard", "enable_pki_cert_dnssec_guard", "enable_broker_queue_cache_guard", "enable_observability_otel_siem_guard", "enable_secret_manager_vault_hsm_guard", "enable_identity_sso_oauth_saml_guard", "enable_apigw_waf_cdn_ratelimit_guard", "allow_untainted_git_force_push", "allow_untainted_screen_capture"):
+                    "enable_mcp_firewall", "enable_ssrf_guard", "allow_destructive_cloud_ops", "enable_memory_rag_guard", "enable_unicode_trojan_guard", "enable_eval_beacon_guard", "enable_sql_db_guard", "allow_destructive_db_ops", "enable_browser_cdp_guard", "allow_loopback_browser_targets", "enable_crypto_signing_iam_guard", "enable_container_runtime_guard", "enable_host_persistence_guard", "enable_tunnel_listener_guard", "enable_tls_downgrade_drift_guard", "allow_public_listener_binds", "enable_desktop_privacy_gui_guard", "enable_archive_symlink_ipc_guard", "enable_debugger_ptrace_ebpf_guard", "enable_log_audit_tamper_guard", "enable_imds_kubelet_lateral_guard", "enable_git_vcs_credential_hook_guard", "enable_ml_dropper_alias_shadow_guard", "enable_proxy_sslkeylog_dns_poison_guard", "enable_signature_sandbox_confinement_guard", "enable_pam_linker_capability_privilege_guard", "enable_netmount_kerberos_socket_guard", "enable_inspector_extension_hw_device_guard", "enable_spooler_mail_radio_guard", "enable_firmware_boot_keychain_guard", "enable_cicd_publish_release_guard", "enable_k8s_rbac_workload_guard", "enable_cloud_iam_sts_secret_guard", "enable_container_oci_supplychain_guard", "enable_iac_state_kms_drift_guard", "enable_servicemesh_mtls_netpol_guard", "enable_pki_cert_dnssec_guard", "enable_broker_queue_cache_guard", "enable_observability_otel_siem_guard", "enable_secret_manager_vault_hsm_guard", "enable_identity_sso_oauth_saml_guard", "enable_apigw_waf_cdn_ratelimit_guard", "enable_datawarehouse_lakehouse_etl_guard", "allow_untainted_git_force_push", "allow_untainted_screen_capture"):
             if key in guard_section:
                 if type(guard_section[key]) is not bool:
                     raise ValueError(f"{key} must be a boolean")
@@ -1790,6 +1794,50 @@ class AgentGuard:
                                [asdict(f) for f in flags], summary_counts=counts)
         return flags
 
+    def _scan_datawarehouse_lakehouse_etl(self, tool, args, *, session_tainted=False):
+        if not self.config.enable_datawarehouse_lakehouse_etl_guard:
+            return []
+        return scan_datawarehouse_lakehouse_etl_call(
+            tool,
+            args,
+            session_tainted=session_tainted or self._sql_session_tainted or self._correlator.has_untrusted_taint(),
+        )
+
+    def scan_datawarehouse_lakehouse_etl(self, envelope):
+        if not isinstance(envelope, dict) or set(envelope) - {"tool", "tool_name", "args", "arguments", "session_tainted"}:
+            raise ValueError("invalid Data-Warehouse Lakehouse ETL envelope")
+        tool = envelope.get("tool", envelope.get("tool_name"))
+        args = envelope.get("arguments", envelope.get("args", {}))
+        tainted = envelope.get("session_tainted", False)
+        if (not isinstance(tool, str) or not tool or not isinstance(args, dict) or type(tainted) is not bool
+                or ("tool" in envelope and "tool_name" in envelope and envelope["tool"] != envelope["tool_name"])
+                or ("args" in envelope and "arguments" in envelope and envelope["args"] != envelope["arguments"])):
+            raise ValueError("invalid Data-Warehouse Lakehouse ETL envelope")
+        flags = self._scan_datawarehouse_lakehouse_etl(tool, args, session_tainted=tainted)
+        self._track_incident(bool(flags), flags)
+        if self._audit is not None:
+            counts = dict.fromkeys(("tool_arg_count", "supply_chain_count", "correlation_count", "config_tamper_count",
+                                    "cloud_iac_count", "mcp_protocol_count", "delegation_count", "memory_rag_count",
+                                    "unicode_trojan_count", "eval_beacon_count", "sql_db_count", "browser_cdp_count",
+                                    "crypto_iam_count", "container_runtime_count", "host_persistence_count",
+                                    "tunnel_listener_count", "tls_drift_count", "desktop_privacy_gui_count",
+                                    "archive_symlink_ipc_count", "debugger_ptrace_ebpf_count", "log_audit_tamper_count",
+                                    "imds_kubelet_lateral_count", "git_vcs_credential_hook_count",
+                                    "ml_dropper_alias_shadow_count", "proxy_sslkeylog_dns_poison_count",
+                                    "signature_sandbox_confinement_count", "pam_linker_capability_privilege_count",
+                                    "netmount_kerberos_socket_count", "inspector_extension_hw_device_count",
+                                    "spooler_mail_radio_count", "firmware_boot_keychain_count",
+                                    "cicd_publish_release_count", "k8s_rbac_workload_count",
+                                    "cloud_iam_sts_secret_count", "container_oci_supplychain_count",
+                                    "iac_state_kms_drift_count", "servicemesh_mtls_netpol_count",
+                                    "pki_cert_dnssec_count", "broker_queue_cache_count",
+                                    "observability_otel_siem_count", "secret_manager_vault_hsm_count",
+                                    "identity_sso_oauth_saml_count", "apigw_waf_cdn_ratelimit_count"), 0)
+            counts["datawarehouse_lakehouse_etl_count"] = len(flags)
+            self._audit.append("datawarehouse-lakehouse-etl-preflight", "halt" if flags else "continue",
+                               [asdict(f) for f in flags], summary_counts=counts)
+        return flags
+
     def _scan_tls_drift(self, tool, args):
         if not self.config.enable_tls_downgrade_drift_guard:
             return []
@@ -1895,7 +1943,7 @@ class AgentGuard:
         for tool, args, output, untrusted in validated:
             flags.extend(self.scan_mcp_call(tool, args))
             report = self.record(tool, args, output=output, untrusted_output=untrusted)
-            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags, *report.eval_beacon_flags, *report.sql_db_flags, *report.browser_cdp_flags, *report.crypto_iam_flags, *report.container_runtime_flags, *report.host_persistence_flags, *report.tunnel_listener_flags, *report.tls_drift_flags, *report.desktop_privacy_gui_flags, *report.archive_symlink_ipc_flags, *report.debugger_ptrace_ebpf_flags, *report.log_audit_tamper_flags, *report.imds_kubelet_lateral_flags, *report.git_vcs_credential_hook_flags, *report.ml_dropper_alias_shadow_flags, *report.proxy_sslkeylog_dns_poison_flags, *report.signature_sandbox_confinement_flags, *report.pam_linker_capability_privilege_flags, *report.netmount_kerberos_socket_flags, *report.inspector_extension_hw_device_flags, *report.spooler_mail_radio_flags, *report.firmware_boot_keychain_flags, *report.cicd_publish_release_flags, *report.k8s_rbac_workload_flags, *report.cloud_iam_sts_secret_flags, *report.container_oci_supplychain_flags, *report.iac_state_kms_drift_flags, *report.servicemesh_mtls_netpol_flags, *report.pki_cert_dnssec_flags, *report.broker_queue_cache_flags, *report.observability_otel_siem_flags, *report.secret_manager_vault_hsm_flags, *report.identity_sso_oauth_saml_flags, *report.apigw_waf_cdn_ratelimit_flags] if f not in flags)
+            flags.extend(f for f in [*report.correlation_flags, *report.unicode_trojan_flags, *report.eval_beacon_flags, *report.sql_db_flags, *report.browser_cdp_flags, *report.crypto_iam_flags, *report.container_runtime_flags, *report.host_persistence_flags, *report.tunnel_listener_flags, *report.tls_drift_flags, *report.desktop_privacy_gui_flags, *report.archive_symlink_ipc_flags, *report.debugger_ptrace_ebpf_flags, *report.log_audit_tamper_flags, *report.imds_kubelet_lateral_flags, *report.git_vcs_credential_hook_flags, *report.ml_dropper_alias_shadow_flags, *report.proxy_sslkeylog_dns_poison_flags, *report.signature_sandbox_confinement_flags, *report.pam_linker_capability_privilege_flags, *report.netmount_kerberos_socket_flags, *report.inspector_extension_hw_device_flags, *report.spooler_mail_radio_flags, *report.firmware_boot_keychain_flags, *report.cicd_publish_release_flags, *report.k8s_rbac_workload_flags, *report.cloud_iam_sts_secret_flags, *report.container_oci_supplychain_flags, *report.iac_state_kms_drift_flags, *report.servicemesh_mtls_netpol_flags, *report.pki_cert_dnssec_flags, *report.broker_queue_cache_flags, *report.observability_otel_siem_flags, *report.secret_manager_vault_hsm_flags, *report.identity_sso_oauth_saml_flags, *report.apigw_waf_cdn_ratelimit_flags, *report.datawarehouse_lakehouse_etl_flags] if f not in flags)
         return flags
 
     def redact_text(self, text: str):
@@ -1979,7 +2027,7 @@ class AgentGuard:
                                     "correlation_count": len(report.correlation_flags),
                                     "config_tamper_count": len(report.config_tamper_flags),
                                     "cloud_iac_count": len(report.cloud_iac_flags), "mcp_protocol_count": 0,
-                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags), "eval_beacon_count": len(report.eval_beacon_flags), "sql_db_count": len(report.sql_db_flags), "browser_cdp_count": len(report.browser_cdp_flags), "crypto_iam_count": len(report.crypto_iam_flags), "container_runtime_count": len(report.container_runtime_flags), "host_persistence_count": len(report.host_persistence_flags), "tunnel_listener_count": len(report.tunnel_listener_flags), "tls_drift_count": len(report.tls_drift_flags), "desktop_privacy_gui_count": len(report.desktop_privacy_gui_flags), "archive_symlink_ipc_count": len(report.archive_symlink_ipc_flags), "debugger_ptrace_ebpf_count": len(report.debugger_ptrace_ebpf_flags), "log_audit_tamper_count": len(report.log_audit_tamper_flags), "imds_kubelet_lateral_count": len(report.imds_kubelet_lateral_flags), "git_vcs_credential_hook_count": len(report.git_vcs_credential_hook_flags), "ml_dropper_alias_shadow_count": len(report.ml_dropper_alias_shadow_flags), "proxy_sslkeylog_dns_poison_count": len(report.proxy_sslkeylog_dns_poison_flags), "signature_sandbox_confinement_count": len(report.signature_sandbox_confinement_flags), "pam_linker_capability_privilege_count": len(report.pam_linker_capability_privilege_flags), "netmount_kerberos_socket_count": len(report.netmount_kerberos_socket_flags), "inspector_extension_hw_device_count": len(report.inspector_extension_hw_device_flags), "spooler_mail_radio_count": len(report.spooler_mail_radio_flags), "firmware_boot_keychain_count": len(report.firmware_boot_keychain_flags), "cicd_publish_release_count": len(report.cicd_publish_release_flags), "k8s_rbac_workload_count": len(report.k8s_rbac_workload_flags), "cloud_iam_sts_secret_count": len(report.cloud_iam_sts_secret_flags), "container_oci_supplychain_count": len(report.container_oci_supplychain_flags), "iac_state_kms_drift_count": len(report.iac_state_kms_drift_flags), "servicemesh_mtls_netpol_count": len(report.servicemesh_mtls_netpol_flags), "pki_cert_dnssec_count": len(report.pki_cert_dnssec_flags), "broker_queue_cache_count": len(report.broker_queue_cache_flags), "observability_otel_siem_count": len(report.observability_otel_siem_flags), "secret_manager_vault_hsm_count": len(report.secret_manager_vault_hsm_flags), "identity_sso_oauth_saml_count": len(report.identity_sso_oauth_saml_flags), "apigw_waf_cdn_ratelimit_count": len(report.apigw_waf_cdn_ratelimit_flags)},
+                                    "delegation_count": len(report.delegation_flags), "memory_rag_count": len(report.memory_rag_flags), "unicode_trojan_count": len(report.unicode_trojan_flags), "eval_beacon_count": len(report.eval_beacon_flags), "sql_db_count": len(report.sql_db_flags), "browser_cdp_count": len(report.browser_cdp_flags), "crypto_iam_count": len(report.crypto_iam_flags), "container_runtime_count": len(report.container_runtime_flags), "host_persistence_count": len(report.host_persistence_flags), "tunnel_listener_count": len(report.tunnel_listener_flags), "tls_drift_count": len(report.tls_drift_flags), "desktop_privacy_gui_count": len(report.desktop_privacy_gui_flags), "archive_symlink_ipc_count": len(report.archive_symlink_ipc_flags), "debugger_ptrace_ebpf_count": len(report.debugger_ptrace_ebpf_flags), "log_audit_tamper_count": len(report.log_audit_tamper_flags), "imds_kubelet_lateral_count": len(report.imds_kubelet_lateral_flags), "git_vcs_credential_hook_count": len(report.git_vcs_credential_hook_flags), "ml_dropper_alias_shadow_count": len(report.ml_dropper_alias_shadow_flags), "proxy_sslkeylog_dns_poison_count": len(report.proxy_sslkeylog_dns_poison_flags), "signature_sandbox_confinement_count": len(report.signature_sandbox_confinement_flags), "pam_linker_capability_privilege_count": len(report.pam_linker_capability_privilege_flags), "netmount_kerberos_socket_count": len(report.netmount_kerberos_socket_flags), "inspector_extension_hw_device_count": len(report.inspector_extension_hw_device_flags), "spooler_mail_radio_count": len(report.spooler_mail_radio_flags), "firmware_boot_keychain_count": len(report.firmware_boot_keychain_flags), "cicd_publish_release_count": len(report.cicd_publish_release_flags), "k8s_rbac_workload_count": len(report.k8s_rbac_workload_flags), "cloud_iam_sts_secret_count": len(report.cloud_iam_sts_secret_flags), "container_oci_supplychain_count": len(report.container_oci_supplychain_flags), "iac_state_kms_drift_count": len(report.iac_state_kms_drift_flags), "servicemesh_mtls_netpol_count": len(report.servicemesh_mtls_netpol_flags), "pki_cert_dnssec_count": len(report.pki_cert_dnssec_flags), "broker_queue_cache_count": len(report.broker_queue_cache_flags), "observability_otel_siem_count": len(report.observability_otel_siem_flags), "secret_manager_vault_hsm_count": len(report.secret_manager_vault_hsm_flags), "identity_sso_oauth_saml_count": len(report.identity_sso_oauth_saml_flags), "apigw_waf_cdn_ratelimit_count": len(report.apigw_waf_cdn_ratelimit_flags), "datawarehouse_lakehouse_etl_count": len(report.datawarehouse_lakehouse_etl_flags)},
                 )
             except (OSError, ValueError, TypeError):
                 report.action = Action.HALT
@@ -2365,6 +2413,13 @@ class AgentGuard:
             dangers = [replace(d, args_snippet="[REDACTED:APIGW_WAF_CDN_RATELIMIT]", matched_pattern="[REDACTED]") for d in dangers]
             if latest.output is not None and redacted_output is None:
                 redacted_output = "[REDACTED:APIGW_WAF_CDN_RATELIMIT]"
+        dw_etl_flags = self._scan_datawarehouse_lakehouse_etl(latest.tool, latest.args)
+        if dw_etl_flags:
+            action = Action.HALT
+            reasons.append("Data-Warehouse Lakehouse ETL boundary")
+            dangers = [replace(d, args_snippet="[REDACTED:DATAWAREHOUSE_LAKEHOUSE_ETL]", matched_pattern="[REDACTED]") for d in dangers]
+            if latest.output is not None and redacted_output is None:
+                redacted_output = "[REDACTED:DATAWAREHOUSE_LAKEHOUSE_ETL]"
         if ssrf_flags:
             action = Action.HALT
             reasons.append("SSRF egress boundary")
@@ -2440,6 +2495,7 @@ class AgentGuard:
             secret_manager_vault_hsm_flags=secret_mgr_flags,
             identity_sso_oauth_saml_flags=identity_sso_flags,
             apigw_waf_cdn_ratelimit_flags=apigw_waf_flags,
+            datawarehouse_lakehouse_etl_flags=dw_etl_flags,
             redacted_output=redacted_output,
         )
 
@@ -2458,7 +2514,7 @@ class AgentGuard:
                 allowlist_match=None,
             )
         if self._last_report is not None:
-            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or self._last_report.eval_beacon_flags or self._last_report.sql_db_flags or self._last_report.browser_cdp_flags or self._last_report.crypto_iam_flags or self._last_report.container_runtime_flags or self._last_report.host_persistence_flags or self._last_report.tunnel_listener_flags or self._last_report.tls_drift_flags or self._last_report.desktop_privacy_gui_flags or self._last_report.archive_symlink_ipc_flags or self._last_report.debugger_ptrace_ebpf_flags or self._last_report.log_audit_tamper_flags or self._last_report.imds_kubelet_lateral_flags or self._last_report.git_vcs_credential_hook_flags or self._last_report.ml_dropper_alias_shadow_flags or self._last_report.signature_sandbox_confinement_flags or self._last_report.pam_linker_capability_privilege_flags or self._last_report.netmount_kerberos_socket_flags or self._last_report.inspector_extension_hw_device_flags or self._last_report.spooler_mail_radio_flags or self._last_report.firmware_boot_keychain_flags or self._last_report.cicd_publish_release_flags or self._last_report.k8s_rbac_workload_flags or self._last_report.cloud_iam_sts_secret_flags or self._last_report.container_oci_supplychain_flags or self._last_report.iac_state_kms_drift_flags or self._last_report.servicemesh_mtls_netpol_flags or self._last_report.pki_cert_dnssec_flags or self._last_report.broker_queue_cache_flags or self._last_report.observability_otel_siem_flags or self._last_report.secret_manager_vault_hsm_flags or self._last_report.identity_sso_oauth_saml_flags or self._last_report.apigw_waf_cdn_ratelimit_flags or self._last_report.proxy_sslkeylog_dns_poison_flags or is_memory_write_tool(self._calls[-1].tool):
+            if self.config.redact_outputs or self._audit is not None or self._last_report.correlation_flags or self._last_report.unicode_trojan_flags or self._last_report.eval_beacon_flags or self._last_report.sql_db_flags or self._last_report.browser_cdp_flags or self._last_report.crypto_iam_flags or self._last_report.container_runtime_flags or self._last_report.host_persistence_flags or self._last_report.tunnel_listener_flags or self._last_report.tls_drift_flags or self._last_report.desktop_privacy_gui_flags or self._last_report.archive_symlink_ipc_flags or self._last_report.debugger_ptrace_ebpf_flags or self._last_report.log_audit_tamper_flags or self._last_report.imds_kubelet_lateral_flags or self._last_report.git_vcs_credential_hook_flags or self._last_report.ml_dropper_alias_shadow_flags or self._last_report.signature_sandbox_confinement_flags or self._last_report.pam_linker_capability_privilege_flags or self._last_report.netmount_kerberos_socket_flags or self._last_report.inspector_extension_hw_device_flags or self._last_report.spooler_mail_radio_flags or self._last_report.firmware_boot_keychain_flags or self._last_report.cicd_publish_release_flags or self._last_report.k8s_rbac_workload_flags or self._last_report.cloud_iam_sts_secret_flags or self._last_report.container_oci_supplychain_flags or self._last_report.iac_state_kms_drift_flags or self._last_report.servicemesh_mtls_netpol_flags or self._last_report.pki_cert_dnssec_flags or self._last_report.broker_queue_cache_flags or self._last_report.observability_otel_siem_flags or self._last_report.secret_manager_vault_hsm_flags or self._last_report.identity_sso_oauth_saml_flags or self._last_report.apigw_waf_cdn_ratelimit_flags or self._last_report.datawarehouse_lakehouse_etl_flags or self._last_report.proxy_sslkeylog_dns_poison_flags or is_memory_write_tool(self._calls[-1].tool):
                 return self._last_report
         return self._evaluate(self._calls[-1], correlation_index=self._last_correlation_index)
 

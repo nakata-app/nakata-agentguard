@@ -24,6 +24,7 @@ from agentguard.detectors.config_tamper_guard import scan_control_plane_tamper
 from agentguard.detectors.container_oci_supplychain_guard import scan_container_oci_supplychain_call
 from agentguard.detectors.container_runtime_guard import scan_container_runtime_call
 from agentguard.detectors.crypto_signing_iam_guard import scan_crypto_signing_iam_call
+from agentguard.detectors.datawarehouse_lakehouse_etl_guard import scan_datawarehouse_lakehouse_etl_call
 from agentguard.detectors.debugger_ptrace_ebpf_guard import scan_debugger_ptrace_ebpf_call
 from agentguard.detectors.desktop_privacy_gui_guard import scan_desktop_privacy_gui_call
 from agentguard.detectors.dlp import DlpFinding, SecretDlpScanner
@@ -100,7 +101,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "1.2.1"
+__version__ = "1.2.2"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -171,6 +172,7 @@ __all__ = [
     "scan_secret_manager_vault_hsm_call",
     "scan_identity_sso_oauth_saml_call",
     "scan_apigw_waf_cdn_ratelimit_call",
+    "scan_datawarehouse_lakehouse_etl_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",

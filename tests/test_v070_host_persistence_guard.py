@@ -130,7 +130,7 @@ def test_policy_posture(tmp_path):
     with pytest.raises(ValueError):
         load_verified_policy_bundle(path)
     assert verify_defense_posture(config)["status"] == "DEGRADED"
-    assert sum(c["check"].startswith("enable_") for c in verify_defense_posture(GuardConfig())["checks"]) == 47
+    assert sum(c["check"].startswith("enable_") for c in verify_defense_posture(GuardConfig())["checks"]) == 48
     assert not AgentGuard(config).scan_host_persistence({"tool": "shell", "args": {"command": "crontab -"}})
 
 
@@ -173,4 +173,4 @@ def test_integrity_version():
     assert verify_self_integrity(manifest, expected_sha256=manifest["manifest_sha256"])["ok"]
     assert any("host_persistence_guard.py" in name for name in manifest["files"])
     project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
-    assert project["dependencies"] == [] and project["version"] == "1.2.1"
+    assert project["dependencies"] == [] and project["version"] == "1.2.2"

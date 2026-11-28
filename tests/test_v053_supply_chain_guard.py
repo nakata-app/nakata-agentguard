@@ -220,7 +220,7 @@ def test_cli_sarif(tmp_path, command, cwe):
     assert result.returncode == 2
     sarif = json.loads(result.stdout)
     driver = sarif["runs"][0]["tool"]["driver"]
-    assert driver["version"] == "1.2.1"
+    assert driver["version"] == "1.2.2"
     assert any("external/cwe/" + cwe in r["properties"]["tags"] for r in driver["rules"])
     assert command not in result.stdout
 
@@ -260,7 +260,7 @@ def test_zero_dependencies():
 
     data = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())
     assert data["project"]["dependencies"] == []
-    assert data["project"]["version"] == "1.2.1"
+    assert data["project"]["version"] == "1.2.2"
 
 
 def test_argv_and_namespaced_tool():

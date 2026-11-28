@@ -31,6 +31,7 @@ from agentguard.detectors.dlp import DlpFinding, SecretDlpScanner
 from agentguard.detectors.eval_beacon_guard import scan_eval_and_beacon
 from agentguard.detectors.firmware_boot_keychain_guard import scan_firmware_boot_keychain_call
 from agentguard.detectors.git_vcs_credential_hook_guard import scan_git_vcs_credential_hook_call
+from agentguard.detectors.gpu_ml_cluster_featurestore_guard import scan_gpu_ml_cluster_featurestore_call
 from agentguard.detectors.host_persistence_guard import scan_host_persistence_call
 from agentguard.detectors.iac_state_kms_drift_guard import scan_iac_state_kms_drift_call
 from agentguard.detectors.identity_sso_oauth_saml_guard import scan_identity_sso_oauth_saml_call
@@ -101,7 +102,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "1.2.2"
+__version__ = "1.2.3"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -173,6 +174,7 @@ __all__ = [
     "scan_identity_sso_oauth_saml_call",
     "scan_apigw_waf_cdn_ratelimit_call",
     "scan_datawarehouse_lakehouse_etl_call",
+    "scan_gpu_ml_cluster_featurestore_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",

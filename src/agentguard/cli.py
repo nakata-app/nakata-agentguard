@@ -295,6 +295,11 @@ def cmd_check(args: argparse.Namespace) -> None:
         print("[agentguard] HALT: GPU ML-Cluster Feature-Store boundary", file=sys.stderr)
         sys.exit(2)
 
+    from agentguard.detectors.serverless_faas_edgeworker_guard import scan_serverless_faas_edgeworker_call
+    if scan_serverless_faas_edgeworker_call(tool, parsed_args):
+        print("[agentguard] HALT: Serverless FaaS Edge-Worker boundary", file=sys.stderr)
+        sys.exit(2)
+
     from agentguard.detectors.ml_dropper_alias_shadow_guard import scan_ml_dropper_alias_shadow_call
     if scan_ml_dropper_alias_shadow_call(tool, parsed_args):
         print("[agentguard] HALT: ML dropper boundary", file=sys.stderr)
@@ -1614,6 +1619,30 @@ def cmd_scan_ml_cluster(args):
         sys.exit(2)
 
 
+def cmd_scan_serverless(args):
+    from dataclasses import asdict
+
+    from agentguard.guard import AgentGuard, GuardConfig
+    from agentguard.policy_bundle import _unique
+    from agentguard.sarif import export_sarif
+
+    try:
+        with open(args.file, encoding="utf-8") as stream:
+            raw = stream.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError("Serverless FaaS Edge-Worker input size limit")
+        flags = AgentGuard(_policy_config(args) or GuardConfig()).scan_serverless_faas_edgeworker(
+            json.loads(raw, object_pairs_hook=_unique))
+    except (OSError, ValueError, TypeError, RecursionError):
+        print(json.dumps(export_sarif([], error=True) if args.format == "sarif"
+                         else {"ok": False, "error": "invalid Serverless FaaS Edge-Worker envelope"}))
+        sys.exit(2)
+    print(json.dumps(export_sarif(flags) if args.format == "sarif"
+                     else {"ok": not flags, "flags": [asdict(f) for f in flags]}, sort_keys=True))
+    if flags:
+        sys.exit(2)
+
+
 def cmd_audit_drift(args):
     from agentguard.guard import GuardConfig
     from agentguard.policy_bundle import _unique
@@ -1908,6 +1937,9 @@ def main() -> None:
     p_ml_cluster = sub.add_parser("scan-ml-cluster", help="scan GPU, CUDA/NCCL, Ray, Kubeflow, MLflow and Feature-Store boundaries offline")
     p_ml_cluster.add_argument("file")
     p_ml_cluster.add_argument("--format", choices=("json", "sarif"), default="json")
+    p_serverless = sub.add_parser("scan-serverless", help="scan Serverless, FaaS, Edge-Worker and Event-Trigger boundaries offline")
+    p_serverless.add_argument("file")
+    p_serverless.add_argument("--format", choices=("json", "sarif"), default="json")
     p_tls = sub.add_parser("scan-tls-drift", help="scan TLS and policy downgrade offline")
     p_tls.add_argument("file")
     p_tls.add_argument("--format", choices=("json", "sarif"), default="json")
@@ -1956,7 +1988,7 @@ def main() -> None:
     p_export.add_argument("--output", required=True)
     p_export.add_argument("--rules-file")
     p_export.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
-    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_browser, p_crypto, p_container, p_persistence, p_tunnel, p_tls, p_desktop, p_archive, p_debugger, p_log_tamper, p_imds_lateral, p_git_vcs, p_ml_dropper, p_proxy_dns, p_confinement, p_pam_privilege, p_netmount_kerberos, p_inspector_hw, p_spooler_mail_radio, p_firmware_keychain, p_cicd_publish, p_k8s_rbac, p_cloud_iam_sts, p_container_oci, p_iac_state, p_servicemesh, p_pki_dnssec, p_broker_queue, p_observability, p_secrets_hsm, p_identity_sso, p_apigw_waf, p_dw_etl, p_ml_cluster, p_doctor):
+    for p in (p_serve, p_check, p_mcp, p_protocol, p_delegation, p_memory, p_beacon, p_sql, p_browser, p_crypto, p_container, p_persistence, p_tunnel, p_tls, p_desktop, p_archive, p_debugger, p_log_tamper, p_imds_lateral, p_git_vcs, p_ml_dropper, p_proxy_dns, p_confinement, p_pam_privilege, p_netmount_kerberos, p_inspector_hw, p_spooler_mail_radio, p_firmware_keychain, p_cicd_publish, p_k8s_rbac, p_cloud_iam_sts, p_container_oci, p_iac_state, p_servicemesh, p_pki_dnssec, p_broker_queue, p_observability, p_secrets_hsm, p_identity_sso, p_apigw_waf, p_dw_etl, p_ml_cluster, p_serverless, p_doctor):
         p.add_argument("--policy-bundle")
         p.add_argument("--policy-hmac-key-env", "--hmac-key-env", dest="policy_hmac_key_env")
         p.add_argument("--policy-sha256")
@@ -2011,6 +2043,7 @@ def main() -> None:
         "scan-apigw-waf": cmd_scan_apigw_waf,
         "scan-datawarehouse-etl": cmd_scan_datawarehouse_etl,
         "scan-ml-cluster": cmd_scan_ml_cluster,
+        "scan-serverless": cmd_scan_serverless,
         "audit-drift": cmd_audit_drift,
         "export-integrity": cmd_integrity,
         "verify-integrity": cmd_integrity,

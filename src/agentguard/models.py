@@ -541,6 +541,15 @@ class GpuMlClusterFeaturestoreFlag:
 
 
 @dataclass
+class ServerlessFaasEdgeworkerFlag:
+    rule_id: str
+    cwe: str
+    severity: int
+    description: str
+    fingerprint: str
+
+
+@dataclass
 class AgentReport:
     action: Action
     loop: LoopInfo | None
@@ -603,6 +612,7 @@ class AgentReport:
     apigw_waf_cdn_ratelimit_flags: list[ApigwWafCdnRatelimitFlag] = field(default_factory=list)
     datawarehouse_lakehouse_etl_flags: list[DatawarehouseLakehouseEtlFlag] = field(default_factory=list)
     gpu_ml_cluster_featurestore_flags: list[GpuMlClusterFeaturestoreFlag] = field(default_factory=list)
+    serverless_faas_edgeworker_flags: list[ServerlessFaasEdgeworkerFlag] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -681,6 +691,7 @@ class AgentReport:
             "apigw_waf_cdn_ratelimit_flags": [asdict(f) for f in self.apigw_waf_cdn_ratelimit_flags],
             "datawarehouse_lakehouse_etl_flags": [asdict(f) for f in self.datawarehouse_lakehouse_etl_flags],
             "gpu_ml_cluster_featurestore_flags": [asdict(f) for f in self.gpu_ml_cluster_featurestore_flags],
+            "serverless_faas_edgeworker_flags": [asdict(f) for f in self.serverless_faas_edgeworker_flags],
             "redacted_output": self.redacted_output,
             "audit_entry_hash": self.audit_entry_hash,
         }

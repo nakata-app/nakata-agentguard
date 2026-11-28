@@ -49,6 +49,7 @@ from agentguard.detectors.pam_linker_capability_privilege_guard import scan_pam_
 from agentguard.detectors.pki_cert_dnssec_guard import scan_pki_cert_dnssec_call
 from agentguard.detectors.proxy_sslkeylog_dns_poison_guard import scan_proxy_sslkeylog_dns_poison_call
 from agentguard.detectors.secret_manager_vault_hsm_guard import scan_secret_manager_vault_hsm_call
+from agentguard.detectors.serverless_faas_edgeworker_guard import scan_serverless_faas_edgeworker_call
 from agentguard.detectors.servicemesh_mtls_netpol_guard import scan_servicemesh_mtls_netpol_call
 from agentguard.detectors.session_correlator import SessionExfilCorrelator
 from agentguard.detectors.signature_sandbox_confinement_guard import scan_signature_sandbox_confinement_call
@@ -102,7 +103,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "1.2.3"
+__version__ = "1.2.4"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -175,6 +176,7 @@ __all__ = [
     "scan_apigw_waf_cdn_ratelimit_call",
     "scan_datawarehouse_lakehouse_etl_call",
     "scan_gpu_ml_cluster_featurestore_call",
+    "scan_serverless_faas_edgeworker_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",

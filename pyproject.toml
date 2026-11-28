@@ -38,6 +38,9 @@ build-backend = "setuptools.build_meta"
 where   = ["src"]
 include = ["agentguard*"]
 
+[tool.setuptools.package-data]
+"agentguard.detectors" = ["*.json"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py310"

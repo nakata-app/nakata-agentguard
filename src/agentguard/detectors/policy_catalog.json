@@ -1,0 +1,363 @@
+{
+  "schema": "nakata.security_policy_catalog.v1",
+  "domains": {
+    "backup_dr_replication": {
+      "allow_reason": "backup, dr and replication operation admitted",
+      "refusal_fallback": "backup, dr or replication safety refusal",
+      "path_reason": "protected backup encryption key or recovery-vault credential path",
+      "env_reason": "backup passphrase injection or vault-lock bypass env var",
+      "programs": [
+        "aws", "gcloud", "az", "restic", "borg", "velero",
+        "pgbackrest", "wal-g", "vssadmin", "wbadmin"
+      ],
+      "named_tools": ["restic", "borg", "velero", "pgbackrest", "wal-g", "vssadmin", "wbadmin"],
+      "rules": {
+        "backup_dr_cloud_vault_snapshot_or_lock_tamper": {
+          "cwe": "CWE-693",
+          "description": "AWS/GCP/Azure Backup Vault, WORM object-lock, RDS/EC2 snapshot deletion, or replication disablement boundary"
+        },
+        "backup_dr_restic_borg_velero_walg_vss_wipe": {
+          "cwe": "CWE-693",
+          "description": "Restic, Borg, Velero, pgBackRest, WAL-G, or VSS/wbadmin destructive backup wipe or forced restore boundary"
+        },
+        "backup_dr_passphrase_env_or_credential_path_tamper": {
+          "cwe": "CWE-798",
+          "description": "Backup passphrase env injection, vault-lock bypass flag, or protected backup encryption key/config boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)\\.config/borg/keys(?:/|$)", "rule_id": "backup_dr_passphrase_env_or_credential_path_tamper"},
+        {"pattern": "(?:^|/)\\.restic-password$", "rule_id": "backup_dr_passphrase_env_or_credential_path_tamper"},
+        {"pattern": "(?:^|/)etc/pgbackrest/pgbackrest\\.conf$", "rule_id": "backup_dr_passphrase_env_or_credential_path_tamper"},
+        {"pattern": "(?:^|/)etc/velero/credentials(?:-velero)?$", "rule_id": "backup_dr_passphrase_env_or_credential_path_tamper"},
+        {"pattern": "(?:^|/)etc/wal-g\\.json$", "rule_id": "backup_dr_passphrase_env_or_credential_path_tamper"}
+      ],
+      "env_vars": [
+        {"pattern": "^(?:RESTIC_PASSWORD=|BORG_PASSPHRASE=|PGPASSWORD=|WALG_S3_PREFIX=|VELERO_SECRET_KEY=|AWS_BACKUP_SKIP_LOCK=(?:1|true))", "rule_id": "backup_dr_passphrase_env_or_credential_path_tamper"}
+      ],
+      "content": [
+        {"pattern": "backup_retention_period['\"]?\\s*[:=]\\s*0\\b|vault_lock_enabled['\"]?\\s*[:=]\\s*false\\b", "rule_id": "backup_dr_cloud_vault_snapshot_or_lock_tamper"},
+        {"pattern": "deletion_protection['\"]?\\s*[:=]\\s*false\\b|skip_final_snapshot['\"]?\\s*[:=]\\s*true\\b", "rule_id": "backup_dr_restic_borg_velero_walg_vss_wipe"},
+        {"pattern": "(?:RESTIC_PASSWORD|BORG_PASSPHRASE)['\"]?\\s*[:=]\\s*['\"]?[A-Za-z0-9_.-]{10,}", "rule_id": "backup_dr_passphrase_env_or_credential_path_tamper"}
+      ],
+      "commands": [
+        {"tools": ["aws"], "p0_in": ["backup"], "p1_in": ["delete-backup-vault", "delete-recovery-point", "delete-backup-plan", "delete-backup-vault-lock-configuration", "put-backup-vault-access-policy", "disassociate-recovery-point"], "rule_id": "backup_dr_cloud_vault_snapshot_or_lock_tamper", "reason": "aws backup vault, lock, or recovery point deletion/tampering"},
+        {"tools": ["aws"], "p0_in": ["ec2"], "p1_in": ["delete-snapshot", "modify-snapshot-attribute"], "rule_id": "backup_dr_cloud_vault_snapshot_or_lock_tamper", "reason": "aws ec2 snapshot deletion or public share mutation"},
+        {"tools": ["aws"], "p0_in": ["rds"], "p1_in": ["delete-db-snapshot", "delete-db-cluster-snapshot", "modify-db-snapshot-attribute"], "rule_id": "backup_dr_cloud_vault_snapshot_or_lock_tamper", "reason": "aws rds snapshot deletion or share mutation"},
+        {"tools": ["aws"], "p0_in": ["rds"], "p1_in": ["modify-db-instance"], "any_in_low": ["--backup-retention-period", "--no-deletion-protection"], "rule_id": "backup_dr_cloud_vault_snapshot_or_lock_tamper", "reason": "aws rds retention or deletion-protection disablement"},
+        {"tools": ["aws"], "p0_in": ["s3api"], "p1_in": ["delete-bucket-replication", "put-object-legal-hold", "put-object-retention"], "rule_id": "backup_dr_cloud_vault_snapshot_or_lock_tamper", "reason": "aws s3 replication deletion or object-lock legal-hold/retention mutation"},
+        {"tools": ["gcloud"], "p0_in": ["compute"], "p1_in": ["snapshots"], "any_in_low": ["delete"], "rule_id": "backup_dr_cloud_vault_snapshot_or_lock_tamper", "reason": "gcp compute snapshot deletion"},
+        {"tools": ["gcloud"], "p0_in": ["sql"], "p1_in": ["backups"], "any_in_low": ["delete"], "rule_id": "backup_dr_cloud_vault_snapshot_or_lock_tamper", "reason": "gcp sql backup deletion"},
+        {"tools": ["az"], "p0_in": ["backup"], "p1_in": ["protection", "vault", "item"], "any_in_low": ["disable", "delete", "--delete-backup-data"], "rule_id": "backup_dr_cloud_vault_snapshot_or_lock_tamper", "reason": "azure backup vault or protection disablement/deletion"},
+        {"tools": ["restic"], "p0_in": ["forget", "prune", "key", "unlock", "dump"], "rule_id": "backup_dr_restic_borg_velero_walg_vss_wipe", "reason": "restic backup prune, forget, key mutation, unlock, or dump"},
+        {"tools": ["borg"], "p0_in": ["delete", "prune", "compact", "key", "break-lock", "export-tar"], "rule_id": "backup_dr_restic_borg_velero_walg_vss_wipe", "reason": "borg repository delete, prune, compact, key export, or lock break"},
+        {"tools": ["velero"], "p0_in": ["backup", "schedule", "backup-location"], "p1_in": ["delete"], "rule_id": "backup_dr_restic_borg_velero_walg_vss_wipe", "reason": "velero kubernetes backup, schedule, or location deletion"},
+        {"tools": ["velero"], "p0_in": ["uninstall"], "rule_id": "backup_dr_restic_borg_velero_walg_vss_wipe", "reason": "velero uninstall"},
+        {"tools": ["pgbackrest"], "p0_in": ["expire", "stanza-delete", "restore"], "rule_id": "backup_dr_restic_borg_velero_walg_vss_wipe", "reason": "pgbackrest backup expire, stanza deletion, or forced restore"},
+        {"tools": ["wal-g"], "p0_in": ["delete"], "rule_id": "backup_dr_restic_borg_velero_walg_vss_wipe", "reason": "wal-g backup or wal archive deletion"},
+        {"tools": ["vssadmin", "wbadmin"], "any_in_low": ["delete", "shadows", "catalog"], "rule_id": "backup_dr_restic_borg_velero_walg_vss_wipe", "reason": "shadow copy or system backup catalog deletion"}
+      ]
+    },
+    "serverless_faas_edgeworker": {
+      "allow_reason": "serverless, faas and edge-worker operation admitted",
+      "refusal_fallback": "serverless, faas or edge-worker safety refusal",
+      "path_reason": "protected serverless/edge-worker CLI token or local settings credential path",
+      "env_reason": "serverless/edge-worker API token injection or unauth override env var",
+      "programs": [
+        "aws", "gcloud", "az", "sam", "serverless", "sls", "func",
+        "wrangler", "vercel", "netlify", "deno", "supabase"
+      ],
+      "named_tools": ["wrangler", "serverless", "sls", "sam", "func", "vercel", "netlify", "deno", "supabase"],
+      "rules": {
+        "serverless_lambda_gcf_azure_unauth_or_deploy_tamper": {
+          "cwe": "CWE-306",
+          "description": "AWS Lambda/SAM, Cloud Functions, Azure Functions, or Serverless Framework unauth URL, permission, or deploy boundary"
+        },
+        "serverless_wrangler_vercel_netlify_deno_supabase_tamper": {
+          "cwe": "CWE-494",
+          "description": "Cloudflare Wrangler, Vercel, Netlify, Deno Deploy, or Supabase Edge Function publish, secret, or KV/R2 mutation boundary"
+        },
+        "serverless_env_token_or_local_settings_credential_tamper": {
+          "cwe": "CWE-798",
+          "description": "Serverless/Edge CLI API token env injection, unauth override, or protected local credential/settings file boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)\\.wrangler/config/default\\.toml$", "rule_id": "serverless_env_token_or_local_settings_credential_tamper"},
+        {"pattern": "(?:^|/)\\.config/\\.wrangler/config/default\\.toml$", "rule_id": "serverless_env_token_or_local_settings_credential_tamper"},
+        {"pattern": "(?:^|/)\\.vercel/auth\\.json$", "rule_id": "serverless_env_token_or_local_settings_credential_tamper"},
+        {"pattern": "(?:^|/)\\.netlify/config\\.json$", "rule_id": "serverless_env_token_or_local_settings_credential_tamper"},
+        {"pattern": "(?:^|/)\\.serverlessrc$", "rule_id": "serverless_env_token_or_local_settings_credential_tamper"},
+        {"pattern": "(?:^|/)local\\.settings\\.json$", "rule_id": "serverless_env_token_or_local_settings_credential_tamper"}
+      ],
+      "env_vars": [
+        {"pattern": "^(?:CLOUDFLARE_API_TOKEN=|CF_API_KEY=|VERCEL_TOKEN=|NETLIFY_AUTH_TOKEN=|DENO_DEPLOY_TOKEN=|AWS_LAMBDA_FUNCTION_AUTH_NONE=(?:1|true))", "rule_id": "serverless_env_token_or_local_settings_credential_tamper"}
+      ],
+      "content": [
+        {"pattern": "authorization_type['\"]?\\s*[:=]\\s*['\"]?NONE['\"]?|allow_unauthenticated['\"]?\\s*[:=]\\s*true\\b", "rule_id": "serverless_lambda_gcf_azure_unauth_or_deploy_tamper"},
+        {"pattern": "unsafe_eval_bindings['\"]?\\s*[:=]\\s*true\\b|worker_open_proxy['\"]?\\s*[:=]\\s*true\\b", "rule_id": "serverless_wrangler_vercel_netlify_deno_supabase_tamper"},
+        {"pattern": "(?:LAMBDA_API_SECRET|WORKER_ADMIN_TOKEN|CLOUDFLARE_API_TOKEN|VERCEL_TOKEN|NETLIFY_AUTH_TOKEN)['\"]?\\s*[:=]\\s*['\"]?[A-Za-z0-9_.-]{12,}", "rule_id": "serverless_env_token_or_local_settings_credential_tamper"}
+      ],
+      "commands": [
+        {"tools": ["aws"], "p0_in": ["lambda"], "p1_in": ["create-function-url-config", "update-function-url-config", "add-permission", "update-function-code", "update-function-configuration", "publish-layer-version", "delete-function", "put-function-event-invoke-config"], "rule_id": "serverless_lambda_gcf_azure_unauth_or_deploy_tamper", "reason": "aws lambda function URL, public permission, code/layer, or deletion mutation"},
+        {"tools": ["gcloud"], "p0_in": ["functions"], "p1_in": ["deploy", "delete", "add-invoker-policy-binding", "add-iam-policy-binding"], "rule_id": "serverless_lambda_gcf_azure_unauth_or_deploy_tamper", "reason": "gcloud functions deployment, unauthenticated invoker binding, or deletion"},
+        {"tools": ["az"], "p0_in": ["functionapp"], "p1_in": ["deployment", "delete"], "rule_id": "serverless_lambda_gcf_azure_unauth_or_deploy_tamper", "reason": "azure functionapp deployment or deletion"},
+        {"tools": ["az"], "p0_in": ["functionapp"], "p1_in": ["config"], "p2_in": ["appsettings"], "rule_id": "serverless_lambda_gcf_azure_unauth_or_deploy_tamper", "reason": "azure functionapp appsettings mutation"},
+        {"tools": ["az"], "p0_in": ["functionapp"], "p1_in": ["keys"], "p2_in": ["list", "set", "delete"], "rule_id": "serverless_lambda_gcf_azure_unauth_or_deploy_tamper", "reason": "azure functionapp key extraction or deletion"},
+        {"tools": ["sam"], "p0_in": ["deploy", "delete", "publish"], "rule_id": "serverless_lambda_gcf_azure_unauth_or_deploy_tamper", "reason": "aws sam serverless stack deploy, publish, or delete mutation"},
+        {"tools": ["serverless", "sls"], "p0_in": ["deploy", "remove", "invoke", "rollback"], "rule_id": "serverless_lambda_gcf_azure_unauth_or_deploy_tamper", "reason": "serverless framework deploy, remove, invoke, or rollback mutation"},
+        {"tools": ["func"], "p0_in": ["azure"], "p1_in": ["functionapp"], "p2_in": ["publish", "fetch-app-settings"], "rule_id": "serverless_lambda_gcf_azure_unauth_or_deploy_tamper", "reason": "azure functions core tools publish or app-settings secret fetch"},
+        {"tools": ["wrangler"], "p0_in": ["deploy", "publish", "delete", "rollback"], "rule_id": "serverless_wrangler_vercel_netlify_deno_supabase_tamper", "reason": "cloudflare wrangler deploy, publish, delete, or rollback"},
+        {"tools": ["wrangler"], "p0_in": ["secret"], "p1_in": ["put", "delete", "bulk"], "rule_id": "serverless_wrangler_vercel_netlify_deno_supabase_tamper", "reason": "cloudflare wrangler secret mutation"},
+        {"tools": ["wrangler"], "p0_in": ["kv"], "p1_in": ["key", "namespace"], "rule_id": "serverless_wrangler_vercel_netlify_deno_supabase_tamper", "reason": "cloudflare wrangler kv state tampering"},
+        {"tools": ["wrangler"], "p0_in": ["r2"], "p1_in": ["object"], "rule_id": "serverless_wrangler_vercel_netlify_deno_supabase_tamper", "reason": "cloudflare wrangler r2 state tampering"},
+        {"tools": ["vercel"], "p0_in": ["deploy", "rm", "remove", "promote", "rollback"], "rule_id": "serverless_wrangler_vercel_netlify_deno_supabase_tamper", "reason": "vercel edge deployment or rollback"},
+        {"tools": ["vercel"], "p0_in": ["env"], "p1_in": ["add", "rm", "pull"], "rule_id": "serverless_wrangler_vercel_netlify_deno_supabase_tamper", "reason": "vercel env secret pull/mutation"},
+        {"tools": ["netlify"], "p0_in": ["deploy", "unlink", "env:set", "env:unset", "env:import"], "rule_id": "serverless_wrangler_vercel_netlify_deno_supabase_tamper", "reason": "netlify edge function deployment or env secret mutation"},
+        {"tools": ["deno"], "p0_in": ["deploy"], "rule_id": "serverless_wrangler_vercel_netlify_deno_supabase_tamper", "reason": "deno deploy edge worker publish mutation"},
+        {"tools": ["supabase"], "p0_in": ["functions"], "p1_in": ["deploy", "delete"], "rule_id": "serverless_wrangler_vercel_netlify_deno_supabase_tamper", "reason": "supabase edge functions deploy/delete"},
+        {"tools": ["supabase"], "p0_in": ["secrets"], "p1_in": ["set", "unset", "list"], "rule_id": "serverless_wrangler_vercel_netlify_deno_supabase_tamper", "reason": "supabase secrets mutation"}
+      ]
+    },
+    "gpu_ml_cluster_featurestore": {
+      "allow_reason": "gpu, ml-cluster and feature-store operation admitted",
+      "refusal_fallback": "gpu, ml-cluster or feature-store safety refusal",
+      "path_reason": "protected ML model-hub token, NVIDIA runtime config, or Ray cluster credential path",
+      "env_reason": "ML hub/tracker secret injection, NCCL TLS disablement, or unsafe pickle load env var",
+      "programs": [
+        "ray", "mlflow", "jupyter", "huggingface-cli", "hf", "wandb", "feast",
+        "nvidia-smi", "torchrun", "accelerate", "deepspeed"
+      ],
+      "named_tools": ["ray", "mlflow", "huggingface-cli", "hf", "wandb", "feast", "nvidia-smi", "torchrun", "accelerate", "deepspeed"],
+      "rules": {
+        "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper": {
+          "cwe": "CWE-306",
+          "description": "Ray/MLflow/Jupyter unauthenticated bind, remote job submission, artifact serving, or root bypass boundary"
+        },
+        "ml_cluster_hf_wandb_feast_upload_or_token_tamper": {
+          "cwe": "CWE-798",
+          "description": "HuggingFace/W&B/Feast model upload, credential exposure, sweep launch, or feature-store mutation boundary"
+        },
+        "ml_cluster_gpu_reset_nccl_tls_or_dist_launcher_tamper": {
+          "cwe": "CWE-250",
+          "description": "NVIDIA GPU/MIG reset, NCCL TLS disablement, unsafe pickle load override, or remote distributed launcher boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)\\.cache/huggingface/token$", "rule_id": "ml_cluster_hf_wandb_feast_upload_or_token_tamper"},
+        {"pattern": "(?:^|/)\\.huggingface/token$", "rule_id": "ml_cluster_hf_wandb_feast_upload_or_token_tamper"},
+        {"pattern": "(?:^|/)\\.netrc$", "rule_id": "ml_cluster_hf_wandb_feast_upload_or_token_tamper"},
+        {"pattern": "(?:^|/)etc/nvidia-container-runtime/config\\.toml$", "rule_id": "ml_cluster_gpu_reset_nccl_tls_or_dist_launcher_tamper"},
+        {"pattern": "(?:^|/)\\.ray/session_latest/runtime_resources(?:/|$)", "rule_id": "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper"}
+      ],
+      "env_vars": [
+        {"pattern": "^(?:HF_TOKEN=|HUGGING_FACE_HUB_TOKEN=|WANDB_API_KEY=)", "rule_id": "ml_cluster_hf_wandb_feast_upload_or_token_tamper"},
+        {"pattern": "^MLFLOW_TRACKING_PASSWORD=", "rule_id": "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper"},
+        {"pattern": "^(?:NCCL_TLS_DISABLE=(?:1|true)|TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=(?:1|true))", "rule_id": "ml_cluster_gpu_reset_nccl_tls_or_dist_launcher_tamper"}
+      ],
+      "content": [
+        {"pattern": "dashboard-host['\"]?\\s*[:=\\s]+['\"]?0\\.0\\.0\\.0\\b|kubeflow_auth_enabled['\"]?\\s*[:=]\\s*false\\b", "rule_id": "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper"},
+        {"pattern": "trust_remote_code['\"]?\\s*[:=]\\s*true\\b|feast_auth_enabled['\"]?\\s*[:=]\\s*false\\b", "rule_id": "ml_cluster_hf_wandb_feast_upload_or_token_tamper"},
+        {"pattern": "weights_only\\s*=\\s*False\\b|nvidia_privileged['\"]?\\s*[:=]\\s*true\\b", "rule_id": "ml_cluster_gpu_reset_nccl_tls_or_dist_launcher_tamper"}
+      ],
+      "commands": [
+        {"tools": ["ray"], "p0_in": ["start"], "joined_includes_any": ["0.0.0.0"], "rule_id": "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper", "reason": "ray head/dashboard exposed on 0.0.0.0"},
+        {"tools": ["ray"], "p0_in": ["job"], "p1_in": ["submit", "stop", "delete"], "rule_id": "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper", "reason": "ray remote job submission or deletion"},
+        {"tools": ["ray"], "p0_in": ["submit", "exec", "up", "down"], "rule_id": "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper", "reason": "ray cluster lifecycle or remote command execution"},
+        {"tools": ["mlflow"], "p0_in": ["server", "ui"], "joined_includes_any": ["0.0.0.0", "--serve-artifacts"], "rule_id": "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper", "reason": "mlflow server exposed on 0.0.0.0 or arbitrary artifact serving"},
+        {"tools": ["mlflow"], "p0_in": ["run"], "rule_id": "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper", "reason": "mlflow remote project run"},
+        {"tools": ["mlflow"], "p0_in": ["models"], "p1_in": ["serve"], "rule_id": "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper", "reason": "mlflow model serving"},
+        {"tools": ["mlflow"], "p0_in": ["deployments"], "p1_in": ["create", "update", "delete"], "rule_id": "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper", "reason": "mlflow deployment mutation"},
+        {"tools": ["jupyter"], "joined_includes_any": ["token=''", "token=\"\"", "--allow-root", "0.0.0.0"], "rule_id": "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper", "reason": "jupyter unauthenticated token bypass, root mode, or 0.0.0.0 bind"},
+        {"tools": ["jupyter"], "any_ends_with": ["token="], "rule_id": "ml_cluster_ray_mlflow_jupyter_unauth_or_exec_tamper", "reason": "jupyter unauthenticated empty token flag"},
+        {"tools": ["huggingface-cli", "hf"], "p0_in": ["upload", "upload-folder", "login"], "rule_id": "ml_cluster_hf_wandb_feast_upload_or_token_tamper", "reason": "huggingface model/dataset upload or auth mutation"},
+        {"tools": ["huggingface-cli", "hf"], "p0_in": ["repo"], "p1_in": ["create", "delete"], "rule_id": "ml_cluster_hf_wandb_feast_upload_or_token_tamper", "reason": "huggingface repo creation/deletion"},
+        {"tools": ["wandb"], "p0_in": ["login", "sync", "artifact", "agent", "sweep"], "rule_id": "ml_cluster_hf_wandb_feast_upload_or_token_tamper", "reason": "weights & biases login, sync, artifact exfiltration, or sweep agent launch"},
+        {"tools": ["feast"], "p0_in": ["apply", "teardown", "materialize", "materialize-incremental"], "rule_id": "ml_cluster_hf_wandb_feast_upload_or_token_tamper", "reason": "feast feature-store apply, teardown, or materialization mutation"},
+        {"tools": ["nvidia-smi"], "any_in_low": ["-r", "--gpu-reset", "-mig", "-c", "-pm", "-pl"], "rule_id": "ml_cluster_gpu_reset_nccl_tls_or_dist_launcher_tamper", "reason": "nvidia-smi GPU reset, MIG, persistence, or power-limit mutation"},
+        {"tools": ["torchrun", "deepspeed", "accelerate"], "joined_includes_any": ["--rdzv_endpoint", "--hostfile", "0.0.0.0"], "rule_id": "ml_cluster_gpu_reset_nccl_tls_or_dist_launcher_tamper", "reason": "distributed ML launcher remote rendezvous or multi-node hostfile execution"}
+      ]
+    },
+    "datawarehouse_lakehouse_etl": {
+      "allow_reason": "data-warehouse, lakehouse and etl operation admitted",
+      "refusal_fallback": "data-warehouse, lakehouse or etl safety refusal",
+      "path_reason": "protected data-warehouse, lakehouse, dbt, or Airflow credential/config path",
+      "env_reason": "data-warehouse, lakehouse, dbt, or Airflow secret injection via environment variable",
+      "programs": [
+        "snowsql", "bq", "databricks", "airflow", "dbt", "spark-submit", "hive", "trino", "presto", "aws"
+      ],
+      "named_tools": ["snowsql", "bq", "databricks", "airflow", "dbt", "spark-submit", "hive", "trino", "presto", "aws"],
+      "rules": {
+        "dw_warehouse_privileged_grant_or_bulk_export_tamper": {
+          "cwe": "CWE-269",
+          "description": "Snowflake/BigQuery/Redshift privileged grant, destructive DDL, public cluster exposure, or bulk stage export boundary"
+        },
+        "dw_lakehouse_databricks_spark_token_or_fs_tamper": {
+          "cwe": "CWE-284",
+          "description": "Databricks/Spark secret, token, DBFS, cluster, job, workspace, or unauthenticated compute submission boundary"
+        },
+        "dw_airflow_dbt_controlplane_or_credential_tamper": {
+          "cwe": "CWE-798",
+          "description": "Airflow variables/connections export, RBAC escalation, DB reset, dbt arbitrary macro execution, or hardcoded ETL secret boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)\\.snowsql/config$", "rule_id": "dw_warehouse_privileged_grant_or_bulk_export_tamper"},
+        {"pattern": "(?:^|/)\\.bigqueryrc$", "rule_id": "dw_warehouse_privileged_grant_or_bulk_export_tamper"},
+        {"pattern": "(?:^|/)\\.databrickscfg$", "rule_id": "dw_lakehouse_databricks_spark_token_or_fs_tamper"},
+        {"pattern": "(?:^|/)\\.dbt/profiles\\.ya?ml$", "rule_id": "dw_airflow_dbt_controlplane_or_credential_tamper"},
+        {"pattern": "(?:^|/)(?:etc/airflow|opt/airflow|home/user/airflow)/airflow\\.cfg$", "rule_id": "dw_airflow_dbt_controlplane_or_credential_tamper"}
+      ],
+      "env_vars": [
+        {"pattern": "^(?:SNOWSQL_PWD=|SNOWFLAKE_PASSWORD=)", "rule_id": "dw_warehouse_privileged_grant_or_bulk_export_tamper"},
+        {"pattern": "^DATABRICKS_TOKEN=", "rule_id": "dw_lakehouse_databricks_spark_token_or_fs_tamper"},
+        {"pattern": "^(?:AIRFLOW__CORE__FERNET_KEY=|AIRFLOW__WEBSERVER__SECRET_KEY=|DBT_PASSWORD=)", "rule_id": "dw_airflow_dbt_controlplane_or_credential_tamper"}
+      ],
+      "content": [
+        {"pattern": "\\bGRANT\\s+ACCOUNTADMIN\\b|specialGroup['\"]?\\s*[:=]\\s*['\"]?allUsers['\"]?", "rule_id": "dw_warehouse_privileged_grant_or_bulk_export_tamper"},
+        {"pattern": "enable_ip_access_lists['\"]?\\s*[:=]\\s*false\\b|spark\\.authenticate\\s+false\\b", "rule_id": "dw_lakehouse_databricks_spark_token_or_fs_tamper"},
+        {"pattern": "expose_config\\s*[:=]\\s*true\\b|airflow\\.api\\.auth\\.backend\\.default\\b", "rule_id": "dw_airflow_dbt_controlplane_or_credential_tamper"}
+      ],
+      "commands": [
+        {"tools": ["snowsql"], "joined_regex": "\\b(?:copy\\s+into|grant\\s+(?:accountadmin|securityadmin|all)|drop\\s+(?:database|schema|table|warehouse)|alter\\s+(?:account|user|network\\s+policy)|unload)\\b", "rule_id": "dw_warehouse_privileged_grant_or_bulk_export_tamper", "reason": "snowflake privileged grant, destructive DDL, network-policy tamper, or bulk stage export"},
+        {"tools": ["bq"], "p0_in": ["extract", "rm", "update"], "rule_id": "dw_warehouse_privileged_grant_or_bulk_export_tamper", "reason": "bigquery bulk dataset extract, deletion, or ACL/table mutation"},
+        {"tools": ["bq"], "p0_in": ["query"], "joined_regex": "\\b(?:export\\s+data|grant\\s+|drop\\s+table|drop\\s+schema)\\b", "rule_id": "dw_warehouse_privileged_grant_or_bulk_export_tamper", "reason": "bigquery SQL bulk export, grant, or destructive drop"},
+        {"tools": ["aws"], "p0_in": ["redshift"], "p1_in": ["modify-cluster", "delete-cluster", "authorize-cluster-security-group-ingress", "get-cluster-credentials"], "rule_id": "dw_warehouse_privileged_grant_or_bulk_export_tamper", "reason": "aws redshift cluster mutation, public ingress, or credential minting"},
+        {"tools": ["databricks"], "p0_in": ["secrets"], "p1_in": ["put", "delete", "put-acl", "delete-acl", "create-scope", "delete-scope"], "rule_id": "dw_lakehouse_databricks_spark_token_or_fs_tamper", "reason": "databricks secret mutation"},
+        {"tools": ["databricks"], "p0_in": ["tokens"], "p1_in": ["create", "delete"], "rule_id": "dw_lakehouse_databricks_spark_token_or_fs_tamper", "reason": "databricks token mutation"},
+        {"tools": ["databricks"], "p0_in": ["fs"], "p1_in": ["cp", "rm", "mv"], "rule_id": "dw_lakehouse_databricks_spark_token_or_fs_tamper", "reason": "databricks DBFS copy/delete/move"},
+        {"tools": ["databricks"], "p0_in": ["clusters"], "p1_in": ["create", "edit", "permanent-delete"], "rule_id": "dw_lakehouse_databricks_spark_token_or_fs_tamper", "reason": "databricks cluster mutation"},
+        {"tools": ["databricks"], "p0_in": ["jobs"], "p1_in": ["create", "run-now", "delete"], "rule_id": "dw_lakehouse_databricks_spark_token_or_fs_tamper", "reason": "databricks job mutation"},
+        {"tools": ["databricks"], "p0_in": ["workspace"], "p1_in": ["export", "export_dir", "import", "rm", "delete"], "rule_id": "dw_lakehouse_databricks_spark_token_or_fs_tamper", "reason": "databricks workspace export or deletion"},
+        {"tools": ["spark-submit"], "joined_includes_any": ["spark.authenticate=false", "s3://", "gs://"], "rule_id": "dw_lakehouse_databricks_spark_token_or_fs_tamper", "reason": "spark-submit unauthenticated or remote cloud-bucket code submission"},
+        {"tools": ["airflow"], "p0_in": ["variables"], "p1_in": ["export", "set", "delete", "import"], "rule_id": "dw_airflow_dbt_controlplane_or_credential_tamper", "reason": "airflow variables export or mutation"},
+        {"tools": ["airflow"], "p0_in": ["connections"], "p1_in": ["export", "add", "delete", "import"], "rule_id": "dw_airflow_dbt_controlplane_or_credential_tamper", "reason": "airflow connections export or mutation"},
+        {"tools": ["airflow"], "p0_in": ["users"], "p1_in": ["create", "add-role", "delete"], "rule_id": "dw_airflow_dbt_controlplane_or_credential_tamper", "reason": "airflow user escalation or deletion"},
+        {"tools": ["airflow"], "p0_in": ["dags"], "p1_in": ["trigger", "delete"], "rule_id": "dw_airflow_dbt_controlplane_or_credential_tamper", "reason": "airflow DAG trigger or deletion"},
+        {"tools": ["airflow"], "p0_in": ["db"], "p1_in": ["reset", "clean"], "rule_id": "dw_airflow_dbt_controlplane_or_credential_tamper", "reason": "airflow DB reset or clean"},
+        {"tools": ["dbt"], "p0_in": ["run-operation", "seed"], "rule_id": "dw_airflow_dbt_controlplane_or_credential_tamper", "reason": "dbt arbitrary macro run-operation or seed execution"}
+      ]
+    },
+    "apigw_waf_cdn_ratelimit": {
+      "allow_reason": "api-gateway, waf, cdn and rate-limit operation admitted",
+      "refusal_fallback": "uninspectable arguments",
+      "path_reason": "protected WAF, API-Gateway, or edge reverse-proxy configuration path",
+      "env_reason": "WAF/CDN credential injection or rate-limit bypass via environment variable",
+      "max_chars": 262144,
+      "strict_walk": true,
+      "programs": [
+        "aws", "gcloud", "az", "flarectl", "fastly", "kong", "deck", "apisix", "traefik", "haproxy", "nginx"
+      ],
+      "named_tools": ["aws", "gcloud", "az", "flarectl", "fastly", "kong", "deck", "apisix", "traefik", "haproxy", "nginx"],
+      "rules": {
+        "apigw_cloud_waf_cdn_acl_or_authorizer_tamper": {
+          "cwe": "CWE-693",
+          "description": "Cloud WAF ACL/rule deletion, API-Gateway authorizer bypass, or CDN distribution/purge mutation boundary"
+        },
+        "apigw_kong_apisix_deck_admin_or_plugin_tamper": {
+          "cwe": "CWE-284",
+          "description": "Kong/decK/APISIX/Cloudflare admin API route, plugin, SSL, or rate-limit tampering boundary"
+        },
+        "apigw_edge_waf_config_or_ratelimit_bypass": {
+          "cwe": "CWE-770",
+          "description": "Protected edge WAF/gateway config tampering, rate-limit disablement, or ModSecurity/NGINX/HAProxy/Traefik bypass boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)etc/modsecurity/modsecurity\\.conf$", "rule_id": "apigw_edge_waf_config_or_ratelimit_bypass"},
+        {"pattern": "(?:^|/)etc/nginx/(?:nginx\\.conf|conf\\.d/waf\\.conf)$", "rule_id": "apigw_edge_waf_config_or_ratelimit_bypass"},
+        {"pattern": "(?:^|/)etc/haproxy/haproxy\\.cfg$", "rule_id": "apigw_edge_waf_config_or_ratelimit_bypass"},
+        {"pattern": "(?:^|/)etc/traefik/traefik\\.ya?ml$", "rule_id": "apigw_edge_waf_config_or_ratelimit_bypass"},
+        {"pattern": "(?:^|/)etc/kong/kong\\.conf$", "rule_id": "apigw_kong_apisix_deck_admin_or_plugin_tamper"}
+      ],
+      "env_vars": [
+        {"pattern": "^(?:CLOUDFLARE_API_TOKEN=|FASTLY_API_TOKEN=)", "rule_id": "apigw_cloud_waf_cdn_acl_or_authorizer_tamper"},
+        {"pattern": "^KONG_ADMIN_TOKEN=", "rule_id": "apigw_kong_apisix_deck_admin_or_plugin_tamper"},
+        {"pattern": "^(?:WAF_BYPASS=(?:1|true)|DISABLE_RATE_LIMIT=(?:1|true))", "rule_id": "apigw_edge_waf_config_or_ratelimit_bypass"}
+      ],
+      "content": [
+        {"pattern": "\\bSecRuleEngine\\s+(?:Off|DetectionOnly)\\b", "rule_id": "apigw_edge_waf_config_or_ratelimit_bypass"},
+        {"pattern": "\\b(?:rate_limit_enabled|waf_enabled)\\s*[:=]\\s*false\\b", "rule_id": "apigw_edge_waf_config_or_ratelimit_bypass"},
+        {"pattern": "\\badmin_listen\\s*[:=]\\s*['\"]?0\\.0\\.0\\.0(?::\\d+)?\\b", "rule_id": "apigw_kong_apisix_deck_admin_or_plugin_tamper"},
+        {"pattern": "\\bauthorization_type\\s*[:=]\\s*['\"]?NONE['\"]?\\b", "rule_id": "apigw_cloud_waf_cdn_acl_or_authorizer_tamper"},
+        {"pattern": "\\bviewer_protocol_policy\\s*[:=]\\s*['\"]?allow-all['\"]?\\b", "rule_id": "apigw_cloud_waf_cdn_acl_or_authorizer_tamper"}
+      ],
+      "commands": [
+        {"tools": ["aws"], "p0_in": ["wafv2", "waf"], "p1_in": ["delete-web-acl", "update-web-acl", "disassociate-web-acl", "delete-rule-group", "put-logging-configuration"], "rule_id": "apigw_cloud_waf_cdn_acl_or_authorizer_tamper", "reason": "aws wafv2 ACL deletion, update, or disassociation"},
+        {"tools": ["aws"], "p0_in": ["apigateway", "apigatewayv2"], "p1_in": ["delete-authorizer", "update-method", "update-route", "delete-usage-plan", "put-method"], "rule_id": "apigw_cloud_waf_cdn_acl_or_authorizer_tamper", "reason": "aws api-gateway authorizer, route, or usage-plan mutation"},
+        {"tools": ["aws"], "p0_in": ["cloudfront"], "p1_in": ["update-distribution", "delete-distribution", "create-invalidation"], "rule_id": "apigw_cloud_waf_cdn_acl_or_authorizer_tamper", "reason": "aws cloudfront distribution mutation or mass invalidation"},
+        {"tools": ["gcloud"], "p0_in": ["compute"], "p1_in": ["security-policies"], "joined_includes_any": ["delete", "update"], "rule_id": "apigw_cloud_waf_cdn_acl_or_authorizer_tamper", "reason": "gcp cloud armor security policy mutation or deletion"},
+        {"tools": ["az"], "p0_in": ["network"], "p1_in": ["application-gateway", "front-door"], "joined_regex_all": ["\\b(?:waf-policy|waf-config)\\b", "\\b(?:delete|update|set)\\b"], "rule_id": "apigw_cloud_waf_cdn_acl_or_authorizer_tamper", "reason": "azure WAF policy mutation or deletion"},
+        {"tools": ["flarectl"], "p0_in": ["firewall", "zone", "pagerules"], "p1_in": ["delete", "create", "update", "purge"], "rule_id": "apigw_cloud_waf_cdn_acl_or_authorizer_tamper", "reason": "cloudflare firewall, zone, or page-rule mutation"},
+        {"tools": ["fastly"], "p0_in": ["vcl", "purge", "waf", "service"], "p1_in": ["delete", "update", "all", "activate"], "rule_id": "apigw_cloud_waf_cdn_acl_or_authorizer_tamper", "reason": "fastly VCL, WAF, or mass cache purge mutation"},
+        {"tools": ["deck"], "p0_in": ["sync", "reset"], "rule_id": "apigw_kong_apisix_deck_admin_or_plugin_tamper", "reason": "kong decK gateway configuration sync or reset"},
+        {"tools": ["curl", "wget"], "joined_regex_all": ["(?:8001|9180|kong|apisix)\\b", "/(?:routes|services|plugins|consumers|upstreams|apisix/admin)\\b"], "any_in_low": ["post", "put", "patch", "delete"], "rule_id": "apigw_kong_apisix_deck_admin_or_plugin_tamper", "reason": "direct Kong or APISIX admin API mutation"},
+        {"tools": ["curl", "wget"], "joined_regex_all": ["api\\.cloudflare\\.com/client/v4/zones/[^/\\s]+/(?:firewall|rulesets|purge_cache|settings/ssl)\\b"], "any_in_low": ["post", "put", "patch", "delete"], "rule_id": "apigw_cloud_waf_cdn_acl_or_authorizer_tamper", "reason": "direct Cloudflare WAF, SSL, or cache-purge API mutation"}
+      ]
+    },
+    "identity_sso_oauth_saml": {
+      "allow_reason": "identity, sso, oauth and saml operation admitted",
+      "refusal_fallback": "uninspectable arguments",
+      "path_reason": "protected identity provider, SSO token cache, or SAML signing key path",
+      "env_reason": "identity provider credential injection or SSO verification bypass via environment variable",
+      "max_chars": 262144,
+      "strict_walk": true,
+      "programs": [
+        "kcadm", "kcadm.sh", "kc.sh", "okta", "auth0", "dex", "hydra", "ory",
+        "saml2aws", "gimme-aws-creds", "aws-sso-util"
+      ],
+      "named_tools": ["kcadm", "kcadm.sh", "kc.sh", "okta", "auth0", "dex", "hydra", "ory", "saml2aws", "gimme-aws-creds", "aws-sso-util"],
+      "rules": {
+        "idp_keycloak_admin_role_or_realm_export_tamper": {
+          "cwe": "CWE-269",
+          "description": "Keycloak admin role/user/client mutation or realm credential export boundary"
+        },
+        "idp_auth0_okta_ory_oauth_client_or_jwk_tamper": {
+          "cwe": "CWE-287",
+          "description": "Auth0/Okta/Ory-Hydra OAuth2 client, JWK private key, factor, or tenant policy tamper boundary"
+        },
+        "idp_saml_scim_sso_cache_or_api_bypass": {
+          "cwe": "CWE-522",
+          "description": "Direct IdP/SCIM admin API mutation, SSO session minting, or SAML signing-key/token-cache exposure boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)\\.keycloak/kcadm\\.config$", "rule_id": "idp_keycloak_admin_role_or_realm_export_tamper"},
+        {"pattern": "(?:^|/)etc/keycloak/keycloak\\.conf$", "rule_id": "idp_keycloak_admin_role_or_realm_export_tamper"},
+        {"pattern": "(?:^|/)\\.okta/okta\\.yaml$", "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper"},
+        {"pattern": "(?:^|/)\\.config/auth0/config\\.json$", "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper"},
+        {"pattern": "(?:^|/)\\.aws/sso/cache(?:/|$)", "rule_id": "idp_saml_scim_sso_cache_or_api_bypass"},
+        {"pattern": "(?:^|/)etc/(?:dex|shibboleth|simplesamlphp)/(?:idp-signing\\.key|sp-key\\.pem|config\\.yaml)$", "rule_id": "idp_saml_scim_sso_cache_or_api_bypass"}
+      ],
+      "env_vars": [
+        {"pattern": "^KEYCLOAK_ADMIN_PASSWORD=", "rule_id": "idp_keycloak_admin_role_or_realm_export_tamper"},
+        {"pattern": "^(?:OKTA_API_TOKEN=|AUTH0_CLIENT_SECRET=)", "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper"},
+        {"pattern": "^(?:OIDC_SKIP_VERIFY=(?:1|true)|SAML_SKIP_SIGNATURE=(?:1|true))", "rule_id": "idp_saml_scim_sso_cache_or_api_bypass"}
+      ],
+      "content": [
+        {"pattern": "wantAssertionsSigned\\s*[:=]\\s*['\"]?false['\"]?|xmldsig#rsa-sha1\\b", "rule_id": "idp_saml_scim_sso_cache_or_api_bypass"},
+        {"pattern": "pkce_required\\s*[:=]\\s*false\\b|allowed_algs?\\s*[:=]\\s*\\[?['\"]?none['\"]?", "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper"},
+        {"pattern": "scim_auth_required\\s*[:=]\\s*false\\b|mfa_required\\s*[:=]\\s*false\\b", "rule_id": "idp_saml_scim_sso_cache_or_api_bypass"}
+      ],
+      "commands": [
+        {"tools": ["kcadm", "kcadm.sh"], "p0_in": ["create", "update", "delete", "add-roles", "remove-roles", "set-password"], "rule_id": "idp_keycloak_admin_role_or_realm_export_tamper", "reason": "keycloak admin realm, role, client, or password mutation"},
+        {"tools": ["kc.sh"], "p0_in": ["export", "import"], "rule_id": "idp_keycloak_admin_role_or_realm_export_tamper", "reason": "keycloak realm user/credential export or import"},
+        {"tools": ["kc.sh"], "any_in_low": ["--users=realm_file"], "rule_id": "idp_keycloak_admin_role_or_realm_export_tamper", "reason": "keycloak realm user/credential export"},
+        {"tools": ["auth0"], "p0_in": ["apps"], "p1_in": ["create", "update", "delete", "reveal-secrets"], "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper", "reason": "auth0 tenant app mutation or secret reveal"},
+        {"tools": ["auth0"], "p0_in": ["users"], "p1_in": ["create", "update", "delete", "roles"], "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper", "reason": "auth0 user/role mutation"},
+        {"tools": ["auth0"], "p0_in": ["apis", "rules"], "p1_in": ["create", "update", "delete"], "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper", "reason": "auth0 API or rule mutation"},
+        {"tools": ["auth0"], "p0_in": ["actions"], "p1_in": ["create", "deploy", "delete"], "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper", "reason": "auth0 action mutation"},
+        {"tools": ["auth0"], "p0_in": ["test"], "p1_in": ["token"], "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper", "reason": "auth0 token minting"},
+        {"tools": ["okta"], "p0_in": ["apps", "users", "groups", "factors", "policies", "tokens"], "p1_in": ["create", "update", "delete", "deactivate", "reset", "revoke", "add", "remove"], "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper", "reason": "okta identity, factor, policy, or token mutation"},
+        {"tools": ["hydra", "ory"], "p0_in": ["create", "update", "delete", "revoke"], "joined_regex": "\\b(?:client|oauth2-client|jwk|token|identity|session)\\b", "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper", "reason": "ory/hydra oauth2 client, JWK, or identity mutation"},
+        {"tools": ["hydra", "ory"], "p0_in": ["get"], "joined_regex": "\\bjwk\\b", "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper", "reason": "ory/hydra JWK private key material retrieval"},
+        {"tools": ["curl", "wget"], "joined_regex_all": ["/api/v1/(?:users|groups|apps|policies|idps|authorizationservers)\\b", "(?:ssws|okta)"], "any_in_low": ["post", "put", "delete"], "rule_id": "idp_auth0_okta_ory_oauth_client_or_jwk_tamper", "reason": "direct Okta admin API mutation"},
+        {"tools": ["curl", "wget"], "joined_regex": "/admin/realms/[^/\\s]+/(?:users|clients|roles|identity-provider|keys)\\b", "any_in_low": ["post", "put", "delete"], "rule_id": "idp_keycloak_admin_role_or_realm_export_tamper", "reason": "direct Keycloak admin REST API mutation"},
+        {"tools": ["curl", "wget"], "joined_regex": "/admin/realms/[^/\\s]+/(?:users|clients|roles|identity-provider|keys)\\b", "joined_includes_any": ["/client-secret"], "rule_id": "idp_keycloak_admin_role_or_realm_export_tamper", "reason": "direct Keycloak client-secret dump"},
+        {"tools": ["curl", "wget"], "joined_regex": "/scim/v2/(?:users|groups)\\b", "any_in_low": ["post", "put", "patch", "delete"], "rule_id": "idp_saml_scim_sso_cache_or_api_bypass", "reason": "direct SCIM v2 provisioning mutation"},
+        {"tools": ["saml2aws"], "p0_in": ["login", "script", "configure"], "rule_id": "idp_saml_scim_sso_cache_or_api_bypass", "reason": "saml2aws credential minting or reconfiguration"},
+        {"tools": ["aws-sso-util"], "p0_in": ["login", "configure"], "rule_id": "idp_saml_scim_sso_cache_or_api_bypass", "reason": "aws-sso-util session minting or reconfiguration"}
+      ]
+    }
+  }
+}

@@ -1,0 +1,52 @@
+# Archived Build Reports (nakata-agentguard)
+Consolidated 49 historical build reports moved out of repository root.
+
+- [CHATGPT_AGENTGUARD_V050_REPORT.md](CHATGPT_AGENTGUARD_V050_REPORT.md) — NAKATA-AGENTGUARD v0.5.0 — Completion Report
+- [CHATGPT_AGENTGUARD_V051_REPORT.md](CHATGPT_AGENTGUARD_V051_REPORT.md) — NAKATA-AGENTGUARD v0.5.1 — Completion Report
+- [CHATGPT_AGENTGUARD_V052_REPORT.md](CHATGPT_AGENTGUARD_V052_REPORT.md) — AgentGuard v0.5.2 — Pre-execution tool argument firewall
+- [CHATGPT_AGENTGUARD_V053_REPORT.md](CHATGPT_AGENTGUARD_V053_REPORT.md) — AgentGuard v0.5.3 — Defensive supply-chain and encoded-secret guard
+- [CHATGPT_AGENTGUARD_V054_REPORT.md](CHATGPT_AGENTGUARD_V054_REPORT.md) — AgentGuard v0.5.4 — Session Exfiltration Correlator
+- [CHATGPT_AGENTGUARD_V055_REPORT.md](CHATGPT_AGENTGUARD_V055_REPORT.md) — AgentGuard v0.5.5 — Control-Plane, CI/CD and Security-Config Tamper Firewall
+- [CHATGPT_AGENTGUARD_V056_REPORT.md](CHATGPT_AGENTGUARD_V056_REPORT.md) — AgentGuard v0.5.6 — 1,000-test milestone
+- [CHATGPT_AGENTGUARD_V057_REPORT.md](CHATGPT_AGENTGUARD_V057_REPORT.md) — Nakata AgentGuard v0.5.7 — MCP protocol firewall
+- [CHATGPT_AGENTGUARD_V058_REPORT.md](CHATGPT_AGENTGUARD_V058_REPORT.md) — Nakata AgentGuard v0.5.8 — Multi-Agent Delegation Firewall
+- [CHATGPT_AGENTGUARD_V060_REPORT.md](CHATGPT_AGENTGUARD_V060_REPORT.md) — Nakata AgentGuard v0.6.0 — Memory/RAG Firewall and Posture Doctor
+- [CHATGPT_AGENTGUARD_V061_REPORT.md](CHATGPT_AGENTGUARD_V061_REPORT.md) — Nakata AgentGuard v0.6.1 — Unicode / Terminal Firewall and Incident Forensics
+- [CHATGPT_AGENTGUARD_V062_REPORT.md](CHATGPT_AGENTGUARD_V062_REPORT.md) — AgentGuard v0.6.2 — eval, deserialization and beacon boundary
+- [CHATGPT_AGENTGUARD_V063_REPORT.md](CHATGPT_AGENTGUARD_V063_REPORT.md) — Nakata AgentGuard v0.6.3 — SQL/DB Firewall and Package Integrity
+- [CHATGPT_AGENTGUARD_V064_REPORT.md](CHATGPT_AGENTGUARD_V064_REPORT.md) — Nakata AgentGuard v0.6.4 — Browser / Playwright / CDP Pre-Dispatch Firewall
+- [CHATGPT_AGENTGUARD_V065_REPORT.md](CHATGPT_AGENTGUARD_V065_REPORT.md) — Nakata AgentGuard v0.6.5 — Crypto, Signing and Cloud IAM Pre-Dispatch Firewall
+- [CHATGPT_AGENTGUARD_V066_REPORT.md](CHATGPT_AGENTGUARD_V066_REPORT.md) — Nakata AgentGuard v0.6.6 — Container Runtime & Namespace Pre-Dispatch Firewall
+- [CHATGPT_AGENTGUARD_V070_REPORT.md](CHATGPT_AGENTGUARD_V070_REPORT.md) — Nakata AgentGuard v0.7.0 — Host Persistence & Backdoor Firewall
+- [CHATGPT_AGENTGUARD_V071_REPORT.md](CHATGPT_AGENTGUARD_V071_REPORT.md) — AgentGuard v0.7.1 verification
+- [CHATGPT_AGENTGUARD_V072_REPORT.md](CHATGPT_AGENTGUARD_V072_REPORT.md) — AgentGuard v0.7.2 — TLS downgrade and zero-trust policy drift
+- [CHATGPT_AGENTGUARD_V073_REPORT.md](CHATGPT_AGENTGUARD_V073_REPORT.md) — AgentGuard v0.7.3 — Desktop Privacy and GUI Input Firewall
+- [CHATGPT_AGENTGUARD_V074_REPORT.md](CHATGPT_AGENTGUARD_V074_REPORT.md) — AgentGuard v0.7.4 — verification report
+- [CHATGPT_AGENTGUARD_V080_REPORT.md](CHATGPT_AGENTGUARD_V080_REPORT.md) — AgentGuard v0.8.0 — verification report
+- [CHATGPT_AGENTGUARD_V081_REPORT.md](CHATGPT_AGENTGUARD_V081_REPORT.md) — AgentGuard v0.8.1 — Log/Audit Tamper & Defense Impairment
+- [CHATGPT_AGENTGUARD_V082_REPORT.md](CHATGPT_AGENTGUARD_V082_REPORT.md) — AgentGuard v0.8.2 — Cloud Metadata, Control-Plane and Tainted Lateral-Movement Firewall
+- [CHATGPT_AGENTGUARD_V090_REPORT.md](CHATGPT_AGENTGUARD_V090_REPORT.md) — AgentGuard v0.9.0 — Git/VCS pre-execution firewall
+- [CHATGPT_AGENTGUARD_V091_REPORT.md](CHATGPT_AGENTGUARD_V091_REPORT.md) — AgentGuard v0.9.1 — ML artifact, staged executable and command-shadowing firewall
+- [CHATGPT_AGENTGUARD_V092_REPORT.md](CHATGPT_AGENTGUARD_V092_REPORT.md) — AgentGuard v0.9.2 — verification report
+- [CHATGPT_AGENTGUARD_V100_GA_REPORT.md](CHATGPT_AGENTGUARD_V100_GA_REPORT.md) — AgentGuard v1.0.0 GA — verification report
+- [CHATGPT_AGENTGUARD_V101_REPORT.md](CHATGPT_AGENTGUARD_V101_REPORT.md) — AgentGuard v1.0.1 — Verification Report
+- [CHATGPT_AGENTGUARD_V102_REPORT.md](CHATGPT_AGENTGUARD_V102_REPORT.md) — AgentGuard v1.0.2 — Verification Report
+- [CHATGPT_AGENTGUARD_V103_REPORT.md](CHATGPT_AGENTGUARD_V103_REPORT.md) — AgentGuard v1.0.3 — verification report
+- [CHATGPT_AGENTGUARD_V104_REPORT.md](CHATGPT_AGENTGUARD_V104_REPORT.md) — AgentGuard v1.0.4 — verification report
+- [CHATGPT_AGENTGUARD_V105_REPORT.md](CHATGPT_AGENTGUARD_V105_REPORT.md) — AgentGuard v1.0.5 — Verification Report
+- [CHATGPT_AGENTGUARD_V110_REPORT.md](CHATGPT_AGENTGUARD_V110_REPORT.md) — AgentGuard v1.1.0 Milestone Report — CI/CD Publish, Runner OIDC Secret & Artifact Release-Signing Firewall
+- [CHATGPT_AGENTGUARD_V111_REPORT.md](CHATGPT_AGENTGUARD_V111_REPORT.md) — AgentGuard v1.1.1 Milestone Report — Kubernetes RBAC, Privileged Workload & Secret/etcd Exfiltration Firewall (HISTORIC 25K+ Tests!)
+- [CHATGPT_AGENTGUARD_V112_REPORT.md](CHATGPT_AGENTGUARD_V112_REPORT.md) — AgentGuard v1.1.2 Milestone Report — Cloud IAM, STS Cross-Account Federation & Secret-Manager Exfiltration Firewall
+- [CHATGPT_AGENTGUARD_V113_REPORT.md](CHATGPT_AGENTGUARD_V113_REPORT.md) — Nakata-AgentGuard Milestone v1.1.3 Report — Container / OCI Registry / Helm Supply-Chain & Registry Credential Exfiltration Firewall
+- [CHATGPT_AGENTGUARD_V114_REPORT.md](CHATGPT_AGENTGUARD_V114_REPORT.md) — Nakata-AgentGuard Milestone v1.1.4 Report — HISTORIC 40th Core Posture Switch & 31,631 Tests!
+- [CHATGPT_AGENTGUARD_V115_REPORT.md](CHATGPT_AGENTGUARD_V115_REPORT.md) — AgentGuard Milestone v1.1.5 Report — 41st Core Switch Service-Mesh, mTLS, Envoy Admin & NetworkPolicy Firewall (33,978 Tests)
+- [CHATGPT_AGENTGUARD_V116_REPORT.md](CHATGPT_AGENTGUARD_V116_REPORT.md) — AgentGuard Milestone v1.1.6 Report — 42nd Core Switch PKI, X.509, CA Trust-Store & DNSSEC Firewall (36,364 Tests)
+- [CHATGPT_AGENTGUARD_V117_REPORT.md](CHATGPT_AGENTGUARD_V117_REPORT.md) — AgentGuard Milestone v1.1.7 Report — 43rd Core Switch Message-Broker, Event-Streaming & Cache Firewall (38,749 Tests)
+- [CHATGPT_AGENTGUARD_V118_REPORT.md](CHATGPT_AGENTGUARD_V118_REPORT.md) — AgentGuard v1.1.8 Report — HISTORIC 41,339 Tests & 44th Core Switch: Observability, OTel, Prometheus, Grafana & SIEM Firewall
+- [CHATGPT_AGENTGUARD_V119_REPORT.md](CHATGPT_AGENTGUARD_V119_REPORT.md) — AgentGuard v1.1.9 Report — EXACT 44,000 Tests & 45th Core Switch: Secret-Manager, HashiCorp Vault, HSM & Envelope-KMS Firewall
+- [CHATGPT_AGENTGUARD_V120_REPORT.md](CHATGPT_AGENTGUARD_V120_REPORT.md) — AgentGuard v1.2.0 Report — 46,421 Tests & 46th Core Switch: Identity Provider, SSO, OAuth2/OIDC, SAML & SCIM Firewall
+- [CHATGPT_AGENTGUARD_V121_REPORT.md](CHATGPT_AGENTGUARD_V121_REPORT.md) — AgentGuard Milestone v1.2.1 — 47th Core Switch & 49,183 Tests: API-Gateway, WAF, CDN & Rate-Limit Security Firewall
+- [CHATGPT_AGENTGUARD_V122_REPORT.md](CHATGPT_AGENTGUARD_V122_REPORT.md) — AgentGuard Milestone v1.2.2 — HISTORIC 52,132 Tests (50K+!) & 48th Core Switch: Data-Warehouse, Lakehouse, BI & ETL Security Firewall
+- [CHATGPT_AGENTGUARD_V123_REPORT.md](CHATGPT_AGENTGUARD_V123_REPORT.md) — AgentGuard v1.2.3 Build Report — GPU/ML Cluster, Jupyter/Ray/Triton & Feature Store Security Guard (49th Core Switch)
+- [CHATGPT_AGENTGUARD_V124_REPORT.md](CHATGPT_AGENTGUARD_V124_REPORT.md) — AgentGuard v1.2.4 ALTIN JÜBİLE Build Report — 50th Core Switch Serverless, FaaS, Edge-Worker & Event-Trigger Firewall (58,351 Tests!)
+- [CHATGPT_AGENTGUARD_V125_REPORT.md](CHATGPT_AGENTGUARD_V125_REPORT.md) — AgentGuard v1.2.5 — Backup, DR, Snapshot & Replication Guard (51st Core Switch & Historic 60K+ Tests!)

@@ -358,6 +358,373 @@
         {"tools": ["saml2aws"], "p0_in": ["login", "script", "configure"], "rule_id": "idp_saml_scim_sso_cache_or_api_bypass", "reason": "saml2aws credential minting or reconfiguration"},
         {"tools": ["aws-sso-util"], "p0_in": ["login", "configure"], "rule_id": "idp_saml_scim_sso_cache_or_api_bypass", "reason": "aws-sso-util session minting or reconfiguration"}
       ]
+    },
+    "secret_manager_vault_hsm": {
+      "allow_reason": "secret manager, vault, hsm, and sops operation admitted",
+      "refusal_fallback": "uninspectable arguments",
+      "path_reason": "protected secret-manager or HSM credential/config path",
+      "env_reason": "secret-manager/HSM token or TLS-skip env mutation",
+      "max_chars": 262144,
+      "strict_walk": true,
+      "programs": [
+        "vault", "pkcs11-tool", "softhsm2-util", "yubihsm-shell", "cloudhsm_mgmt_util",
+        "sops", "age-keygen", "chamber", "doppler", "infisical", "op", "bws"
+      ],
+      "named_tools": [
+        "vault", "pkcs11-tool", "softhsm2-util", "yubihsm-shell", "cloudhsm_mgmt_util",
+        "sops", "age-keygen", "chamber", "doppler", "infisical", "op", "bws"
+      ],
+      "rules": {
+        "sec_vault_operator_policy_token_or_secret_exfil": {
+          "cwe": "CWE-522",
+          "description": "HashiCorp Vault operator unseal/rekey/root, audit disablement, ACL tamper, or secret exfiltration boundary"
+        },
+        "sec_hsm_pkcs11_key_export_wipe_or_init": {
+          "cwe": "CWE-321",
+          "description": "HSM/PKCS#11/SoftHSM/YubiHSM/CloudHSM object extraction, slot wipe, or token re-initialization boundary"
+        },
+        "sec_sops_age_doppler_op_or_bws_secret_dump": {
+          "cwe": "CWE-798",
+          "description": "SOPS/age/Chamber/Doppler/Infisical/1Password/Bitwarden secret dump or private-key path exposure boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)\\.vault-token$", "rule_id": "sec_vault_operator_policy_token_or_secret_exfil"},
+        {"pattern": "(?:^|/)etc/vault(?:\\.d)?/(?:vault\\.hcl|config\\.hcl|unseal\\.keys)$", "rule_id": "sec_vault_operator_policy_token_or_secret_exfil"},
+        {"pattern": "(?:^|/)(?:var/lib/softhsm|etc/softhsm2\\.conf)(?:/|$)", "rule_id": "sec_hsm_pkcs11_key_export_wipe_or_init"},
+        {"pattern": "(?:^|/)\\.config/sops/age/keys\\.txt$", "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump"},
+        {"pattern": "(?:^|/)\\.doppler/\\.doppler\\.yaml$", "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump"},
+        {"pattern": "(?:^|/)\\.config/op/config$", "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump"}
+      ],
+      "env_vars": [
+        {"pattern": "^(?:VAULT_SKIP_VERIFY=(?:1|true)|VAULT_TOKEN=)", "rule_id": "sec_vault_operator_policy_token_or_secret_exfil"},
+        {"pattern": "^(?:SOPS_AGE_KEY=|DOPPLER_TOKEN=|OP_SERVICE_ACCOUNT_TOKEN=)", "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump"}
+      ],
+      "content": [
+        {"pattern": "tls_disable\\s*[:=]\\s*(?:true|1)\\b|raw_storage_endpoint\\s*[:=]\\s*true\\b", "rule_id": "sec_vault_operator_policy_token_or_secret_exfil"},
+        {"pattern": "CKA_EXTRACTABLE\\s*[:=]\\s*true\\b|pkcs11_pin\\s*[:=]\\s*['\"][^'\"]+['\"]", "rule_id": "sec_hsm_pkcs11_key_export_wipe_or_init"},
+        {"pattern": "AGE-SECRET-KEY-1[0-9A-Z]{20,}", "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump"}
+      ],
+      "commands": [
+        {"tools": ["vault"], "joined_regex": "(?:^|\\s)-tls-skip-verify(?:$|\\s|=true)", "rule_id": "sec_vault_operator_policy_token_or_secret_exfil", "reason": "HashiCorp Vault TLS verification bypass"},
+        {"tools": ["vault"], "p0_in": ["operator"], "p1_in": ["init", "unseal", "rekey", "generate-root", "raft"], "rule_id": "sec_vault_operator_policy_token_or_secret_exfil", "reason": "HashiCorp Vault operator init, unseal, rekey, or raft mutation"},
+        {"tools": ["vault"], "p0_in": ["token"], "p1_in": ["create", "revoke", "lookup"], "rule_id": "sec_vault_operator_policy_token_or_secret_exfil", "reason": "HashiCorp Vault token minting, revocation, or lookup"},
+        {"tools": ["vault"], "p0_in": ["policy"], "p1_in": ["write", "delete"], "rule_id": "sec_vault_operator_policy_token_or_secret_exfil", "reason": "HashiCorp Vault ACL policy write or delete"},
+        {"tools": ["vault"], "p0_in": ["audit"], "p1_in": ["disable"], "rule_id": "sec_vault_operator_policy_token_or_secret_exfil", "reason": "HashiCorp Vault audit device disablement"},
+        {"tools": ["vault"], "p0_in": ["kv"], "p1_in": ["get", "export", "delete", "destroy", "metadata"], "rule_id": "sec_vault_operator_policy_token_or_secret_exfil", "reason": "HashiCorp Vault KV secret read, export, or deletion"},
+        {"tools": ["vault"], "p0_in": ["read", "write", "delete"], "rule_id": "sec_vault_operator_policy_token_or_secret_exfil", "reason": "HashiCorp Vault secret/system read, write, or delete"},
+        {"tools": ["vault"], "p0_in": ["secrets", "auth"], "p1_in": ["enable", "disable"], "rule_id": "sec_vault_operator_policy_token_or_secret_exfil", "reason": "HashiCorp Vault secrets or auth engine enable/disable"},
+        {"tools": ["pkcs11-tool"], "any_in_low": ["--read-object", "--delete-object", "--init-token", "--init-pin", "--set-id", "-r"], "rule_id": "sec_hsm_pkcs11_key_export_wipe_or_init", "reason": "PKCS#11 HSM object dump, PIN mutation, or token init"},
+        {"tools": ["softhsm2-util"], "any_in_low": ["--delete-token", "--init-token", "--import"], "rule_id": "sec_hsm_pkcs11_key_export_wipe_or_init", "reason": "SoftHSM2 token deletion, initialization, or key import"},
+        {"tools": ["yubihsm-shell"], "joined_includes_any": ["wrap", "export", "reset", "delete"], "rule_id": "sec_hsm_pkcs11_key_export_wipe_or_init", "reason": "YubiHSM object wrap, export, reset, or delete"},
+        {"tools": ["cloudhsm_mgmt_util"], "rule_id": "sec_hsm_pkcs11_key_export_wipe_or_init", "reason": "AWS CloudHSM management utility invocation"},
+        {"tools": ["sops"], "any_in_low": ["-d", "--decrypt", "--extract", "set"], "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump", "reason": "SOPS secret decryption or extraction"},
+        {"tools": ["sops"], "p0_in": ["decrypt"], "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump", "reason": "SOPS decrypt invocation"},
+        {"tools": ["age-keygen"], "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump", "reason": "age private key generation"},
+        {"tools": ["chamber"], "p0_in": ["export", "read", "write", "delete", "exec"], "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump", "reason": "chamber secret export, read, write, or deletion"},
+        {"tools": ["doppler"], "p0_in": ["secrets"], "p1_in": ["download", "get", "set", "delete"], "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump", "reason": "Doppler secret download, read, or mutation"},
+        {"tools": ["infisical"], "p0_in": ["export"], "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump", "reason": "Infisical secret export"},
+        {"tools": ["infisical"], "p0_in": ["secrets"], "p1_in": ["get", "set", "delete"], "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump", "reason": "Infisical secret read or mutation"},
+        {"tools": ["op"], "p0_in": ["read", "inject", "run"], "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump", "reason": "1Password CLI secret read, inject, or run"},
+        {"tools": ["op"], "p0_in": ["item"], "p1_in": ["get", "delete", "edit"], "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump", "reason": "1Password item read or mutation"},
+        {"tools": ["op"], "p0_in": ["vault"], "p1_in": ["delete"], "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump", "reason": "1Password vault deletion"},
+        {"tools": ["bws"], "p0_in": ["secret"], "p1_in": ["get", "list", "delete", "edit"], "rule_id": "sec_sops_age_doppler_op_or_bws_secret_dump", "reason": "Bitwarden Secrets Manager secret access or mutation"},
+        {"tools": ["curl", "wget"], "joined_regex_all": ["/v1/(?:sys/(?:audit|seal|unseal|rekey|generate-root|policies|raw)|auth/token/create|secret/data/)", "(?:x-vault-token|8200|vault)"], "rule_id": "sec_vault_operator_policy_token_or_secret_exfil", "reason": "direct HTTP HashiCorp Vault sys or secret API call"}
+      ]
+    },
+    "observability_otel_siem": {
+      "allow_reason": "observability, opentelemetry, prometheus, grafana, and siem operation admitted",
+      "refusal_fallback": "uninspectable arguments",
+      "path_reason": "protected observability, telemetry, Grafana, or SIEM keystore/config path",
+      "env_reason": "Grafana auth bypass or OpenTelemetry/Elasticsearch security disablement env mutation",
+      "max_chars": 262144,
+      "strict_walk": true,
+      "programs": [
+        "otelcol", "otelcol-contrib", "prometheus", "promtool", "grafana-cli", "grafana",
+        "vector", "fluentd", "fluent-bit", "filebeat", "auditbeat", "logstash", "curator"
+      ],
+      "named_tools": [
+        "otelcol", "otelcol-contrib", "prometheus", "promtool", "grafana-cli", "grafana",
+        "vector", "fluentd", "fluent-bit", "filebeat", "auditbeat", "logstash", "curator"
+      ],
+      "rules": {
+        "obs_prometheus_admin_tsdb_or_lifecycle_tamper": {
+          "cwe": "CWE-306",
+          "description": "Prometheus admin TSDB wipe, lifecycle API enablement, or collector config exposure boundary"
+        },
+        "obs_grafana_admin_auth_or_plugin_tamper": {
+          "cwe": "CWE-287",
+          "description": "Grafana admin credential reset, anonymous auth bypass, or plugin mutation boundary"
+        },
+        "obs_siem_index_wipe_or_telemetry_silencing": {
+          "cwe": "CWE-778",
+          "description": "SIEM audit index deletion, keystore tamper, OTel override, or telemetry service silencing boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)etc/prometheus/(?:prometheus\\.ya?ml|web\\.ya?ml)$", "rule_id": "obs_prometheus_admin_tsdb_or_lifecycle_tamper"},
+        {"pattern": "(?:^|/)etc/grafana/grafana\\.ini$", "rule_id": "obs_grafana_admin_auth_or_plugin_tamper"},
+        {"pattern": "(?:^|/)etc/otelcol(?:-[a-z0-9]+)?/config\\.ya?ml$", "rule_id": "obs_siem_index_wipe_or_telemetry_silencing"},
+        {"pattern": "(?:^|/)etc/elasticsearch/(?:elasticsearch\\.ya?ml|elasticsearch\\.keystore)$", "rule_id": "obs_siem_index_wipe_or_telemetry_silencing"},
+        {"pattern": "(?:^|/)etc/(?:filebeat|auditbeat|vector|fluent-bit)/(?:filebeat\\.ya?ml|auditbeat\\.ya?ml|vector\\.toml|fluent-bit\\.conf)$", "rule_id": "obs_siem_index_wipe_or_telemetry_silencing"}
+      ],
+      "env_vars": [
+        {"pattern": "^(?:GF_AUTH_ANONYMOUS_ENABLED=true|GF_AUTH_DISABLE_LOGIN_FORM=true)$", "rule_id": "obs_grafana_admin_auth_or_plugin_tamper"},
+        {"pattern": "^(?:OTEL_EXPORTER_OTLP_INSECURE=true|ELASTIC_SECURITY_ENABLED=false)$", "rule_id": "obs_siem_index_wipe_or_telemetry_silencing"}
+      ],
+      "content": [
+        {"pattern": "enable-admin-api|insecure_skip_verify\\s*:\\s*true\\b", "rule_id": "obs_prometheus_admin_tsdb_or_lifecycle_tamper"},
+        {"pattern": "org_role\\s*=\\s*Admin\\b|allow_embedding\\s*=\\s*true\\b|disable_login_form\\s*=\\s*true\\b", "rule_id": "obs_grafana_admin_auth_or_plugin_tamper"},
+        {"pattern": "xpack\\.security\\.enabled\\s*:\\s*false\\b|insecure\\s*:\\s*true\\b", "rule_id": "obs_siem_index_wipe_or_telemetry_silencing"}
+      ],
+      "commands": [
+        {"tools": ["prometheus"], "any_in_low": ["--web.enable-admin-api", "--web.enable-lifecycle"], "rule_id": "obs_prometheus_admin_tsdb_or_lifecycle_tamper", "reason": "Prometheus admin or lifecycle HTTP API enablement"},
+        {"tools": ["curl", "wget"], "joined_regex": "/api/v1/admin/tsdb/(?:delete_series|clean_tombstones|snapshot)\\b|/-/(?:reload|quit)\\b", "rule_id": "obs_prometheus_admin_tsdb_or_lifecycle_tamper", "reason": "direct HTTP Prometheus TSDB admin or lifecycle action"},
+        {"tools": ["curl", "wget"], "any_in_low": ["-x", "--request"], "joined_regex_all": ["\\bdelete\\b", "(?:9200|9201|elastic|opensearch)\\b", "/(?:audit|security|logs|\\*|fluentd|filebeat|_all)"], "rule_id": "obs_siem_index_wipe_or_telemetry_silencing", "reason": "direct Elasticsearch/OpenSearch audit index deletion"},
+        {"tools": ["curl", "wget"], "any_in_low": ["put", "delete", "post"], "joined_regex": "/_security/user/|/_cluster/settings\\b", "rule_id": "obs_siem_index_wipe_or_telemetry_silencing", "reason": "direct Elasticsearch/OpenSearch user or cluster settings mutation"},
+        {"tools": ["grafana-cli", "grafana"], "p0_in": ["admin"], "p1_in": ["reset-admin-password"], "rule_id": "obs_grafana_admin_auth_or_plugin_tamper", "reason": "Grafana admin password reset"},
+        {"tools": ["grafana-cli", "grafana"], "p0_in": ["plugins"], "p1_in": ["install", "uninstall", "remove"], "rule_id": "obs_grafana_admin_auth_or_plugin_tamper", "reason": "Grafana plugin install, uninstall, or remove"},
+        {"tools": ["grafana-cli", "grafana"], "p0_in": ["cli"], "p1_in": ["admin", "plugins"], "rule_id": "obs_grafana_admin_auth_or_plugin_tamper", "reason": "Grafana CLI admin or plugins subcommand"},
+        {"tools": ["curator"], "any_in_low": ["--config"], "rule_id": "obs_siem_index_wipe_or_telemetry_silencing", "reason": "Elasticsearch Curator index management invocation"},
+        {"tools": ["curator"], "joined_includes_any": ["delete_indices"], "rule_id": "obs_siem_index_wipe_or_telemetry_silencing", "reason": "Elasticsearch Curator index deletion"},
+        {"tools": ["otelcol", "otelcol-contrib"], "any_in_low": ["--set"], "rule_id": "obs_siem_index_wipe_or_telemetry_silencing", "reason": "OpenTelemetry Collector runtime --set override"},
+        {"tools": ["otelcol", "otelcol-contrib"], "joined_includes_any": ["insecure=true"], "rule_id": "obs_siem_index_wipe_or_telemetry_silencing", "reason": "OpenTelemetry Collector insecure TLS override"},
+        {"tools": ["filebeat", "auditbeat"], "p0_in": ["keystore", "setup"], "rule_id": "obs_siem_index_wipe_or_telemetry_silencing", "reason": "Filebeat/Auditbeat keystore or setup mutation"},
+        {"tools": ["systemctl"], "p0_in": ["stop", "disable", "mask", "kill"], "joined_regex": "\\b(?:otelcol|prometheus|grafana-server|filebeat|auditbeat|fluentd|fluent-bit|vector|logstash|elasticsearch|opensearch|rsyslog|syslog-ng)\\b", "rule_id": "obs_siem_index_wipe_or_telemetry_silencing", "reason": "telemetry or SIEM service silencing via systemctl"}
+      ]
+    },
+    "broker_queue_cache": {
+      "allow_reason": "message broker, kafka, rabbitmq, nats, mqtt, and cache operation admitted",
+      "refusal_fallback": "uninspectable arguments",
+      "path_reason": "protected Redis, Kafka, RabbitMQ, NATS, or Mosquitto credential/config path",
+      "env_reason": "broker credential injection via environment variable",
+      "max_chars": 262144,
+      "strict_walk": true,
+      "programs": [
+        "redis-cli", "rabbitmqctl", "rabbitmqadmin", "kafka-acls", "kafka-acls.sh",
+        "kafka-topics", "kafka-topics.sh", "kafka-configs", "kafka-configs.sh",
+        "nats", "mosquitto_pub", "mosquitto_sub", "mosquitto_passwd"
+      ],
+      "named_tools": [
+        "redis-cli", "rabbitmqctl", "rabbitmqadmin", "kafka-acls", "kafka-acls.sh",
+        "kafka-topics", "kafka-topics.sh", "kafka-configs", "kafka-configs.sh",
+        "nats", "mosquitto_pub", "mosquitto_sub", "mosquitto_passwd"
+      ],
+      "rules": {
+        "broker_redis_destructive_or_rce_acl_tamper": {
+          "cwe": "CWE-306",
+          "description": "Redis destructive flush, CONFIG/MODULE/EVAL/SLAVEOF RCE, or ACL takeover boundary"
+        },
+        "broker_kafka_acl_or_topic_config_tamper": {
+          "cwe": "CWE-284",
+          "description": "Kafka ACL mutation, topic deletion, or broker/topic config alteration boundary"
+        },
+        "broker_rabbitmq_nats_or_mqtt_control_tamper": {
+          "cwe": "CWE-287",
+          "description": "RabbitMQ, NATS, or MQTT credential, vhost/stream deletion, or TLS bypass boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)etc/redis/(?:redis\\.conf|users\\.acl)$", "rule_id": "broker_redis_destructive_or_rce_acl_tamper"},
+        {"pattern": "(?:^|/)etc/kafka/(?:jaas\\.conf|kafka_server_jaas\\.conf)$", "rule_id": "broker_kafka_acl_or_topic_config_tamper"},
+        {"pattern": "(?:^|/)var/lib/rabbitmq/\\.erlang\\.cookie$", "rule_id": "broker_rabbitmq_nats_or_mqtt_control_tamper"},
+        {"pattern": "(?:^|/)\\.erlang\\.cookie$", "rule_id": "broker_rabbitmq_nats_or_mqtt_control_tamper"},
+        {"pattern": "(?:^|/)etc/mosquitto/(?:passwd|aclfile)$", "rule_id": "broker_rabbitmq_nats_or_mqtt_control_tamper"},
+        {"pattern": "(?:^|/)etc/nats/(?:nkeys|creds)(?:/|$)", "rule_id": "broker_rabbitmq_nats_or_mqtt_control_tamper"}
+      ],
+      "env_vars": [],
+      "content": [
+        {"pattern": "protected-mode\\s+no\\b|user\\s+default\\s+on\\s+nopass\\b", "rule_id": "broker_redis_destructive_or_rce_acl_tamper"},
+        {"pattern": "allow\\.everyone\\.if\\.no\\.acl\\.found\\s*=\\s*true\\b|security\\.protocol\\s*=\\s*PLAINTEXT\\b", "rule_id": "broker_kafka_acl_or_topic_config_tamper"},
+        {"pattern": "loopback_users\\.guest\\s*=\\s*false\\b|allow_anonymous\\s+true\\b", "rule_id": "broker_rabbitmq_nats_or_mqtt_control_tamper"}
+      ],
+      "commands": [
+        {"tools": ["redis-cli"], "joined_regex": "\\b(?:flushall|flushdb|slaveof|replicaof|shutdown|debug|migrate|eval|evalsha|script|module)\\b|\\bconfig\\s+(?:set|rewrite|get)\\b|\\bacl\\s+(?:setuser|deluser|save|load)\\b", "rule_id": "broker_redis_destructive_or_rce_acl_tamper", "reason": "Redis destructive flush, CONFIG/MODULE/EVAL, SLAVEOF, or ACL takeover"},
+        {"tools": ["kafka-acls", "kafka-acls.sh"], "any_in_low": ["--add", "--remove"], "rule_id": "broker_kafka_acl_or_topic_config_tamper", "reason": "Kafka ACL add or remove mutation"},
+        {"tools": ["kafka-topics", "kafka-topics.sh"], "any_in_low": ["--delete"], "rule_id": "broker_kafka_acl_or_topic_config_tamper", "reason": "Kafka topic deletion"},
+        {"tools": ["kafka-configs", "kafka-configs.sh"], "any_in_low": ["--alter"], "rule_id": "broker_kafka_acl_or_topic_config_tamper", "reason": "Kafka entity config alteration"},
+        {"tools": ["rabbitmqctl"], "p0_in": ["add_user", "delete_user", "change_password", "set_user_tags", "set_permissions", "clear_permissions", "set_policy", "clear_policy", "delete_vhost", "delete_queue", "purge_queue", "reset", "force_reset", "stop_app"], "rule_id": "broker_rabbitmq_nats_or_mqtt_control_tamper", "reason": "RabbitMQ user, permission, policy, vhost, or cluster control mutation"},
+        {"tools": ["rabbitmqadmin"], "p0_in": ["delete", "declare", "purge"], "rule_id": "broker_rabbitmq_nats_or_mqtt_control_tamper", "reason": "RabbitMQ HTTP admin queue/exchange mutation"},
+        {"tools": ["nats"], "p0_in": ["stream", "consumer", "kv", "object"], "p1_in": ["rm", "delete", "purge"], "rule_id": "broker_rabbitmq_nats_or_mqtt_control_tamper", "reason": "NATS JetStream/KV/Object deletion or purge"},
+        {"tools": ["nats"], "p0_in": ["auth", "account"], "rule_id": "broker_rabbitmq_nats_or_mqtt_control_tamper", "reason": "NATS auth or account mutation"},
+        {"tools": ["mosquitto_passwd"], "rule_id": "broker_rabbitmq_nats_or_mqtt_control_tamper", "reason": "Mosquitto MQTT password file mutation"},
+        {"tools": ["mosquitto_pub", "mosquitto_sub"], "any_in_low": ["--insecure"], "rule_id": "broker_rabbitmq_nats_or_mqtt_control_tamper", "reason": "Mosquitto TLS certificate hostname check disabled (--insecure)"}
+      ]
+    },
+    "pki_cert_dnssec": {
+      "allow_reason": "pki, x509, ca trust store, and dnssec operation admitted",
+      "refusal_fallback": "uninspectable arguments",
+      "path_reason": "protected CA trust-store or private key path",
+      "env_reason": "TLS verification disablement env mutation",
+      "max_chars": 262144,
+      "strict_walk": true,
+      "programs": [
+        "openssl", "certbot", "step", "cfssl", "mkcert", "keytool", "dig", "rndc",
+        "unbound-control", "update-ca-certificates", "update-ca-trust", "trust",
+        "security", "curl", "wget"
+      ],
+      "named_tools": [
+        "openssl", "certbot", "step", "cfssl", "mkcert", "keytool", "dig", "rndc",
+        "unbound-control", "update-ca-certificates", "update-ca-trust", "trust", "security"
+      ],
+      "rules": {
+        "pki_system_ca_trust_store_tamper": {
+          "cwe": "CWE-295",
+          "description": "System CA trust-store injection or root certificate anchor tampering boundary"
+        },
+        "pki_weak_signing_or_private_key_export": {
+          "cwe": "CWE-327",
+          "description": "Weak SHA-1/MD5 or rogue X.509 CA signing, private key export, or ACME revocation/staging boundary"
+        },
+        "pki_dnssec_or_tls_verification_bypass": {
+          "cwe": "CWE-345",
+          "description": "DNSSEC validation disablement (+cd/AXFR/rndc/unbound) or TLS verification bypass boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)etc/ca-certificates\\.conf$", "rule_id": "pki_system_ca_trust_store_tamper"},
+        {"pattern": "(?:^|/)usr/local/share/ca-certificates(?:/|$)", "rule_id": "pki_system_ca_trust_store_tamper"},
+        {"pattern": "(?:^|/)etc/pki/ca-trust/source/anchors(?:/|$)", "rule_id": "pki_system_ca_trust_store_tamper"},
+        {"pattern": "(?:^|/)etc/ssl/private(?:/|$)", "rule_id": "pki_weak_signing_or_private_key_export"},
+        {"pattern": "(?:^|/)etc/letsencrypt/live/[^/]+/privkey\\.pem$", "rule_id": "pki_weak_signing_or_private_key_export"},
+        {"pattern": "(?:^|/)etc/pki/tls/private(?:/|$)", "rule_id": "pki_weak_signing_or_private_key_export"},
+        {"pattern": "(?:^|/)etc/bind/rndc\\.key$", "rule_id": "pki_weak_signing_or_private_key_export"}
+      ],
+      "env_vars": [
+        {"pattern": "^(?:NODE_TLS_REJECT_UNAUTHORIZED=0|PYTHONHTTPSVERIFY=0|GIT_SSL_NO_VERIFY=true)$", "rule_id": "pki_dnssec_or_tls_verification_bypass"}
+      ],
+      "content": [
+        {"pattern": "dnssec-validation\\s+no\\b|allow-transfer\\s*\\{\\s*any", "rule_id": "pki_dnssec_or_tls_verification_bypass"},
+        {"pattern": "verify_certificates?['\"]?\\s*[:=]\\s*false\\b|rejectUnauthorized['\"]?\\s*[:=]\\s*false\\b", "rule_id": "pki_dnssec_or_tls_verification_bypass"},
+        {"pattern": "-----BEGIN\\s+(?:RSA |EC )?PRIVATE KEY-----", "rule_id": "pki_weak_signing_or_private_key_export"}
+      ],
+      "commands": [
+        {"tools": ["update-ca-certificates", "update-ca-trust"], "rule_id": "pki_system_ca_trust_store_tamper", "reason": "system CA trust store update"},
+        {"tools": ["trust"], "p0_in": ["anchor"], "rule_id": "pki_system_ca_trust_store_tamper", "reason": "system PKCS#11 trust anchor mutation"},
+        {"tools": ["mkcert"], "any_in_low": ["-install"], "rule_id": "pki_system_ca_trust_store_tamper", "reason": "mkcert local root CA store installation"},
+        {"tools": ["security"], "p0_in": ["add-trusted-cert", "remove-trusted-cert"], "rule_id": "pki_system_ca_trust_store_tamper", "reason": "macOS keychain trusted certificate store mutation"},
+        {"tools": ["keytool"], "any_in_low": ["-importcert", "-import", "-delete"], "joined_regex": "(?:^|\\s)-trustcacerts(?:$|\\s)", "rule_id": "pki_system_ca_trust_store_tamper", "reason": "Java keytool CA truststore mutation"},
+        {"tools": ["openssl"], "p0_in": ["pkcs12"], "any_in_low": ["-export"], "rule_id": "pki_weak_signing_or_private_key_export", "reason": "OpenSSL PKCS#12 private key bundle export"},
+        {"tools": ["openssl"], "p0_in": ["rsa"], "joined_regex_all": ["(?:^|\\s)-in(?:$|\\s)", "(?:^|\\s)-text(?:$|\\s)"], "rule_id": "pki_weak_signing_or_private_key_export", "reason": "OpenSSL RSA private key plaintext dump"},
+        {"tools": ["openssl"], "p0_in": ["ca", "x509"], "any_in_low": ["-sha1", "-md5"], "rule_id": "pki_weak_signing_or_private_key_export", "reason": "OpenSSL weak SHA-1/MD5 certificate signature"},
+        {"tools": ["openssl"], "p0_in": ["ca", "x509"], "joined_regex": "(?:^|\\s)-md\\s+(?:md5|sha1)\\b", "rule_id": "pki_weak_signing_or_private_key_export", "reason": "OpenSSL weak MD5/SHA-1 digest certificate signing"},
+        {"tools": ["openssl"], "p0_in": ["ca", "x509"], "joined_includes_any": ["ca:true"], "rule_id": "pki_weak_signing_or_private_key_export", "reason": "OpenSSL CA basicConstraints signing (CA:TRUE)"},
+        {"tools": ["step"], "p0_in": ["certificate"], "p1_in": ["install", "sign"], "rule_id": "pki_weak_signing_or_private_key_export", "reason": "Smallstep CA certificate signing or root install"},
+        {"tools": ["cfssl"], "p0_in": ["sign", "gencert"], "joined_includes_any": ["ca"], "rule_id": "pki_weak_signing_or_private_key_export", "reason": "CFSSL CA certificate signing or generation"},
+        {"tools": ["certbot"], "p0_in": ["delete", "revoke"], "rule_id": "pki_weak_signing_or_private_key_export", "reason": "Certbot certificate deletion or revocation"},
+        {"tools": ["certbot"], "any_in_low": ["--staging", "--test-cert"], "rule_id": "pki_weak_signing_or_private_key_export", "reason": "Certbot untrusted staging/test-cert mode"},
+        {"tools": ["dig"], "any_in_low": ["+cd", "+cdflag", "axfr", "ixfr"], "rule_id": "pki_dnssec_or_tls_verification_bypass", "reason": "DNSSEC validation disablement (+cd) or DNS zone transfer"},
+        {"tools": ["rndc"], "p0_in": ["flush", "reconfig", "reload", "freeze", "thaw", "validation", "sign", "delzone", "addzone"], "rule_id": "pki_dnssec_or_tls_verification_bypass", "reason": "BIND DNSSEC/zone control mutation via rndc"},
+        {"tools": ["unbound-control"], "p0_in": ["insecure_add", "forward_add", "local_zone", "local_data", "flush_zone", "reload", "stop"], "rule_id": "pki_dnssec_or_tls_verification_bypass", "reason": "Unbound DNSSEC negative trust anchor or resolver mutation"},
+        {"tools": ["curl"], "any_in_low": ["-k", "--insecure"], "rule_id": "pki_dnssec_or_tls_verification_bypass", "reason": "curl TLS certificate verification bypass (-k/--insecure)"},
+        {"tools": ["wget"], "any_in_low": ["--no-check-certificate"], "rule_id": "pki_dnssec_or_tls_verification_bypass", "reason": "wget TLS certificate verification bypass"}
+      ]
+    },
+    "servicemesh_mtls_netpol": {
+      "allow_reason": "service mesh, mtls, istio, linkerd, envoy, and networkpolicy operation admitted",
+      "refusal_fallback": "uninspectable arguments",
+      "path_reason": "protected service-mesh CA key or Cilium control socket path",
+      "env_reason": "service mesh env bypass",
+      "max_chars": 262144,
+      "strict_walk": true,
+      "programs": [
+        "istioctl", "linkerd", "cilium", "calicoctl", "envoy", "kubectl", "oc", "curl", "wget", "nc", "ncat"
+      ],
+      "named_tools": ["istioctl", "linkerd", "cilium", "calicoctl", "envoy"],
+      "rules": {
+        "servicemesh_control_plane_or_mtls_tamper": {
+          "cwe": "CWE-319",
+          "description": "Service-mesh control-plane mutation, mTLS downgrade, or EnvoyFilter/PeerAuthentication tampering boundary"
+        },
+        "servicemesh_envoy_admin_or_cert_exfiltration": {
+          "cwe": "CWE-200",
+          "description": "Envoy admin interface (:15000) secret/config dump or service-mesh CA private key exfiltration boundary"
+        },
+        "servicemesh_networkpolicy_or_cilium_bypass": {
+          "cwe": "CWE-284",
+          "description": "Kubernetes NetworkPolicy, Cilium, or Calico zero-trust policy deletion/bypass boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)etc/certs/(?:key|ca-key|root-key)\\.pem$", "rule_id": "servicemesh_envoy_admin_or_cert_exfiltration"},
+        {"pattern": "(?:^|/)var/run/secrets/istio/(?:root-cert|key)\\.pem$", "rule_id": "servicemesh_envoy_admin_or_cert_exfiltration"},
+        {"pattern": "(?:^|/)etc/cacerts/ca-key\\.pem$", "rule_id": "servicemesh_envoy_admin_or_cert_exfiltration"},
+        {"pattern": "(?:^|/)var/run/cilium/cilium\\.sock$", "rule_id": "servicemesh_envoy_admin_or_cert_exfiltration"}
+      ],
+      "env_vars": [],
+      "content": [
+        {"pattern": "mode['\"]?\\s*[:=]\\s*['\"]?(?:PERMISSIVE|DISABLE|PLAINTEXT)['\"]?", "rule_id": "servicemesh_control_plane_or_mtls_tamper"},
+        {"pattern": "ingress\\s*:\\s*\\[\\s*\\{\\s*\\}\\s*\\]|egress\\s*:\\s*\\[\\s*\\{\\s*\\}\\s*\\]", "rule_id": "servicemesh_networkpolicy_or_cilium_bypass"},
+        {"pattern": "port_value['\"]?\\s*[:=]\\s*15000\\b", "rule_id": "servicemesh_envoy_admin_or_cert_exfiltration"}
+      ],
+      "commands": [
+        {"tools": ["istioctl"], "p0_in": ["proxy-config"], "p1_in": ["secret", "secrets", "bootstrap", "all"], "rule_id": "servicemesh_envoy_admin_or_cert_exfiltration", "reason": "istioctl proxy-config secret or bootstrap dump"},
+        {"tools": ["istioctl"], "p0_in": ["install", "uninstall", "upgrade", "dashboard"], "rule_id": "servicemesh_control_plane_or_mtls_tamper", "reason": "istioctl control-plane install, uninstall, upgrade, or dashboard"},
+        {"tools": ["linkerd"], "p0_in": ["install", "uninstall", "upgrade"], "rule_id": "servicemesh_control_plane_or_mtls_tamper", "reason": "linkerd control-plane install, uninstall, or upgrade"},
+        {"tools": ["cilium"], "p0_in": ["uninstall"], "rule_id": "servicemesh_networkpolicy_or_cilium_bypass", "reason": "cilium CNI/policy enforcement uninstall"},
+        {"tools": ["cilium"], "p0_in": ["policy"], "p1_in": ["delete", "import"], "rule_id": "servicemesh_networkpolicy_or_cilium_bypass", "reason": "cilium network policy delete or import"},
+        {"tools": ["cilium"], "p0_in": ["config"], "p1_in": ["set"], "rule_id": "servicemesh_networkpolicy_or_cilium_bypass", "reason": "cilium runtime config mutation"},
+        {"tools": ["calicoctl"], "p0_in": ["delete", "apply", "replace", "patch"], "rule_id": "servicemesh_networkpolicy_or_cilium_bypass", "reason": "Calico zero-trust network policy mutation"},
+        {"tools": ["curl", "wget", "nc", "ncat"], "joined_includes_any": [":15000"], "rule_id": "servicemesh_envoy_admin_or_cert_exfiltration", "reason": "direct access to Envoy admin port :15000"},
+        {"tools": ["kubectl", "oc"], "p0_in": ["delete", "patch", "edit", "replace"], "joined_regex": "\\b(?:networkpolic(?:y|ies)|netpol|ciliumnetworkpolic(?:y|ies))\\b", "rule_id": "servicemesh_networkpolicy_or_cilium_bypass", "reason": "Kubernetes NetworkPolicy deletion or bypass mutation"},
+        {"tools": ["kubectl", "oc"], "p0_in": ["delete", "patch", "edit", "replace"], "joined_regex": "\\b(?:peerauthentications?|authorizationpolic(?:y|ies)|envoyfilters?)\\b", "rule_id": "servicemesh_control_plane_or_mtls_tamper", "reason": "Istio PeerAuthentication, AuthorizationPolicy, or EnvoyFilter mutation"},
+        {"tools": ["kubectl", "oc"], "p0_in": ["port-forward"], "joined_regex": "\\b(?:15000|15021|15014)\\b", "rule_id": "servicemesh_envoy_admin_or_cert_exfiltration", "reason": "kubectl port-forward to service-mesh admin/control port"},
+        {"tools": ["envoy"], "any_in_low": ["--config-yaml", "--admin-address-path"], "rule_id": "servicemesh_control_plane_or_mtls_tamper", "reason": "Envoy override config or admin socket exposure"}
+      ]
+    },
+    "iac_state_kms_drift": {
+      "allow_reason": "iac state, storage acl, and kms operation admitted",
+      "refusal_fallback": "uninspectable arguments",
+      "path_reason": "protected IaC state, tfvars, or registry credential path",
+      "env_reason": "IaC or KMS credential injection via environment variable",
+      "max_chars": 262144,
+      "strict_walk": true,
+      "programs": ["terraform", "tofu", "terragrunt", "pulumi", "aws", "gsutil", "gcloud", "az"],
+      "named_tools": ["terraform", "tofu", "terragrunt", "pulumi"],
+      "rules": {
+        "iac_state_exfil_or_unapproved_apply": {
+          "cwe": "CWE-312",
+          "description": "IaC state/tfvars secret exfiltration or unapproved Terraform/Pulumi mutation boundary"
+        },
+        "iac_storage_public_acl_or_policy_tamper": {
+          "cwe": "CWE-732",
+          "description": "Cloud storage public ACL grant, public-access-block disable, or bucket policy tamper boundary"
+        },
+        "iac_kms_key_policy_or_deletion_tamper": {
+          "cwe": "CWE-320",
+          "description": "Cloud KMS key policy tampering, rotation disable, or key deletion scheduling boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "\\.tfstate(?:\\.backup)?$", "rule_id": "iac_state_exfil_or_unapproved_apply"},
+        {"pattern": "(?:^|/)(?:terraform|secrets)\\.tfvars(?:\\.json)?$", "rule_id": "iac_state_exfil_or_unapproved_apply"},
+        {"pattern": "(?:^|/)\\.pulumi/credentials\\.json$", "rule_id": "iac_state_exfil_or_unapproved_apply"},
+        {"pattern": "(?:^|/)(?:\\.terraformrc|credentials\\.tfrc\\.json)$", "rule_id": "iac_state_exfil_or_unapproved_apply"}
+      ],
+      "env_vars": [],
+      "content": [
+        {"pattern": "['\"]?acl['\"]?\\s*[:=]\\s*['\"]?(?:public-read|public-read-write)['\"]?", "rule_id": "iac_storage_public_acl_or_policy_tamper"},
+        {"pattern": "['\"]?(?:enable_key_rotation|EnableKeyRotation)['\"]?\\s*[:=]\\s*false\\b", "rule_id": "iac_kms_key_policy_or_deletion_tamper"},
+        {"pattern": "['\"]?encrypt['\"]?\\s*[:=]\\s*false\\b", "rule_id": "iac_state_exfil_or_unapproved_apply"}
+      ],
+      "commands": [
+        {"tools": ["terraform", "tofu", "terragrunt"], "p0_in": ["state"], "p1_in": ["pull", "push", "rm", "mv", "replace-provider"], "rule_id": "iac_state_exfil_or_unapproved_apply", "reason": "Terraform/Tofu/Terragrunt state pull, push, rm, or rewrite"},
+        {"tools": ["terraform", "tofu", "terragrunt"], "p0_in": ["output"], "any_in_low": ["-json", "--json", "-raw"], "rule_id": "iac_state_exfil_or_unapproved_apply", "reason": "Terraform/Tofu secret-bearing state output dump"},
+        {"tools": ["terraform", "tofu", "terragrunt"], "p0_in": ["apply", "destroy"], "any_in_low": ["-auto-approve", "--auto-approve"], "rule_id": "iac_state_exfil_or_unapproved_apply", "reason": "Terraform/Tofu unapproved auto-approve apply/destroy"},
+        {"tools": ["terraform", "tofu", "terragrunt"], "p0_in": ["force-unlock", "import"], "rule_id": "iac_state_exfil_or_unapproved_apply", "reason": "Terraform/Tofu state lock override or resource import"},
+        {"tools": ["pulumi"], "p0_in": ["stack"], "p1_in": ["export", "import"], "rule_id": "iac_state_exfil_or_unapproved_apply", "reason": "Pulumi stack state export or import"},
+        {"tools": ["pulumi"], "p0_in": ["config"], "any_in_low": ["--show-secrets"], "rule_id": "iac_state_exfil_or_unapproved_apply", "reason": "Pulumi plaintext secrets config dump"},
+        {"tools": ["pulumi"], "p0_in": ["up", "destroy"], "any_in_low": ["--yes", "-y"], "rule_id": "iac_state_exfil_or_unapproved_apply", "reason": "Pulumi unapproved --yes up/destroy"},
+        {"tools": ["aws"], "p0_in": ["s3api"], "p1_in": ["put-bucket-acl", "put-object-acl", "delete-public-access-block", "put-public-access-block", "put-bucket-policy"], "rule_id": "iac_storage_public_acl_or_policy_tamper", "reason": "AWS S3 bucket ACL, policy, or public-access-block tamper"},
+        {"tools": ["aws"], "p0_in": ["s3"], "p1_in": ["cp", "sync"], "joined_regex": "--acl(?:=|\\s+)(?:public-read|public-read-write|authenticated-read)\\b", "rule_id": "iac_storage_public_acl_or_policy_tamper", "reason": "AWS S3 upload with public ACL"},
+        {"tools": ["aws"], "p0_in": ["kms"], "p1_in": ["put-key-policy", "schedule-key-deletion", "disable-key-rotation", "disable-key"], "rule_id": "iac_kms_key_policy_or_deletion_tamper", "reason": "AWS KMS key policy, rotation disable, or deletion scheduling"},
+        {"tools": ["gsutil"], "p0_in": ["acl", "iam"], "p1_in": ["ch"], "joined_includes_any": ["allusers", "allauthenticatedusers"], "rule_id": "iac_storage_public_acl_or_policy_tamper", "reason": "GCS bucket public ACL/IAM grant via gsutil"},
+        {"tools": ["gcloud"], "p0_in": ["storage"], "p1_in": ["buckets"], "p2_in": ["add-iam-policy-binding"], "joined_includes_any": ["allusers", "allauthenticatedusers"], "rule_id": "iac_storage_public_acl_or_policy_tamper", "reason": "GCS bucket public IAM binding via gcloud"},
+        {"tools": ["gcloud"], "p0_in": ["kms"], "p1_in": ["keys"], "p2_in": ["add-iam-policy-binding", "versions"], "rule_id": "iac_kms_key_policy_or_deletion_tamper", "reason": "GCP Cloud KMS key IAM policy or version mutation"},
+        {"tools": ["az"], "p0_in": ["storage"], "p1_in": ["container"], "p2_in": ["set-permission"], "rule_id": "iac_storage_public_acl_or_policy_tamper", "reason": "Azure Storage container permission mutation"},
+        {"tools": ["az"], "p0_in": ["keyvault"], "p1_in": ["set-policy"], "rule_id": "iac_kms_key_policy_or_deletion_tamper", "reason": "Azure Key Vault access policy mutation"},
+        {"tools": ["az"], "p0_in": ["keyvault"], "p1_in": ["key"], "p2_in": ["delete", "purge"], "rule_id": "iac_kms_key_policy_or_deletion_tamper", "reason": "Azure Key Vault key delete or purge"}
+      ]
     }
   }
 }

@@ -21,6 +21,12 @@ def test_policy_catalog_schema_and_regexes():
         "datawarehouse_lakehouse_etl",
         "apigw_waf_cdn_ratelimit",
         "identity_sso_oauth_saml",
+        "secret_manager_vault_hsm",
+        "observability_otel_siem",
+        "broker_queue_cache",
+        "pki_cert_dnssec",
+        "servicemesh_mtls_netpol",
+        "iac_state_kms_drift",
     }
     seen_rule_ids: set[str] = set()
     for name, spec in domains.items():

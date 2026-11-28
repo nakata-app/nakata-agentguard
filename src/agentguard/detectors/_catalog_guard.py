@@ -13,7 +13,7 @@ from agentguard.detectors.desktop_privacy_gui_guard import _COMMAND_TOOLS, _SHEL
 
 _SEPS = {";", "&&", "||", "|", "|&", "&", "\n"}
 _PATH_KEYS = {"path", "file_path", "destination", "target", "output_path", "new_path", "dest", "source", "src"}
-_CONTENT_KEYS = {"content", "text", "body", "data", "patch", "new_string", "manifest", "yaml", "spec"}
+_CONTENT_KEYS = {"content", "text", "body", "data", "patch", "new_string", "manifest", "yaml", "spec", "hcl"}
 _CATALOG_PATH = Path(__file__).with_name("policy_catalog.json")
 
 

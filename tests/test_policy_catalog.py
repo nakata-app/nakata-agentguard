@@ -27,6 +27,9 @@ def test_policy_catalog_schema_and_regexes():
         "pki_cert_dnssec",
         "servicemesh_mtls_netpol",
         "iac_state_kms_drift",
+        "cloud_iam_sts_secret",
+        "k8s_rbac_workload",
+        "cicd_publish_release",
     }
     seen_rule_ids: set[str] = set()
     for name, spec in domains.items():

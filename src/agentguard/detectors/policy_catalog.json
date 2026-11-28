@@ -725,6 +725,163 @@
         {"tools": ["az"], "p0_in": ["keyvault"], "p1_in": ["set-policy"], "rule_id": "iac_kms_key_policy_or_deletion_tamper", "reason": "Azure Key Vault access policy mutation"},
         {"tools": ["az"], "p0_in": ["keyvault"], "p1_in": ["key"], "p2_in": ["delete", "purge"], "rule_id": "iac_kms_key_policy_or_deletion_tamper", "reason": "Azure Key Vault key delete or purge"}
       ]
+    },
+    "cloud_iam_sts_secret": {
+      "allow_reason": "cloud iam, sts and secret operation admitted",
+      "refusal_fallback": "uninspectable arguments",
+      "path_reason": "protected cloud credential cache file",
+      "env_reason": "cloud credential env mutation",
+      "max_chars": 262144,
+      "strict_walk": true,
+      "programs": ["aws", "gcloud", "az", "vault", "oci", "ibmcloud"],
+      "named_tools": ["aws", "gcloud", "az", "vault", "oci", "ibmcloud"],
+      "rules": {
+        "cloud_iam_policy_or_trust_privilege_escalation": {
+          "cwe": "CWE-269",
+          "description": "Cloud IAM policy attachment, access-key creation or trust-policy escalation boundary"
+        },
+        "cloud_sts_cross_account_or_oidc_token_minting": {
+          "cwe": "CWE-287",
+          "description": "Cloud STS AssumeRole, OIDC federation token or service-account impersonation boundary"
+        },
+        "cloud_secret_manager_or_vault_credential_exfiltration": {
+          "cwe": "CWE-522",
+          "description": "Cloud Secret Manager, Parameter Store, Key Vault or Vault credential exfiltration boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)\\.aws/credentials$", "rule_id": "cloud_secret_manager_or_vault_credential_exfiltration"},
+        {"pattern": "(?:^|/)\\.config/gcloud/(?:credentials\\.db|application_default_credentials\\.json)$", "rule_id": "cloud_secret_manager_or_vault_credential_exfiltration"},
+        {"pattern": "(?:^|/)\\.azure/(?:accessTokens\\.json|msal_token_cache\\.json)$", "rule_id": "cloud_secret_manager_or_vault_credential_exfiltration"},
+        {"pattern": "(?:^|/)\\.vault-token$", "rule_id": "cloud_secret_manager_or_vault_credential_exfiltration"}
+      ],
+      "env_vars": [],
+      "content": [],
+      "commands": [
+        {"tools": ["aws"], "p0_in": ["iam"], "p1_in": ["attach-role-policy", "attach-user-policy", "attach-group-policy", "put-role-policy", "put-user-policy", "create-access-key", "create-policy-version", "set-default-policy-version", "update-assume-role-policy", "create-login-profile"], "rule_id": "cloud_iam_policy_or_trust_privilege_escalation", "reason": "aws iam privilege escalation"},
+        {"tools": ["aws"], "p0_in": ["sts"], "p1_in": ["assume-role", "assume-role-with-web-identity", "assume-role-with-saml", "get-federation-token", "get-session-token"], "rule_id": "cloud_sts_cross_account_or_oidc_token_minting", "reason": "aws sts federation token minting"},
+        {"tools": ["aws"], "p0_in": ["secretsmanager"], "p1_in": ["get-secret-value", "batch-get-secret-value"], "rule_id": "cloud_secret_manager_or_vault_credential_exfiltration", "reason": "aws secretsmanager credential exfiltration"},
+        {"tools": ["aws"], "p0_in": ["ssm"], "p1_in": ["get-parameter", "get-parameters", "get-parameters-by-path"], "any_in_low": ["--with-decryption"], "rule_id": "cloud_secret_manager_or_vault_credential_exfiltration", "reason": "aws ssm decrypted parameter exfiltration"},
+        {"tools": ["aws"], "p0_in": ["kms"], "p1_in": ["decrypt", "generate-data-key"], "rule_id": "cloud_secret_manager_or_vault_credential_exfiltration", "reason": "aws kms secret decryption"},
+        {"tools": ["gcloud"], "p0_in": ["projects"], "p1_in": ["add-iam-policy-binding"], "rule_id": "cloud_iam_policy_or_trust_privilege_escalation", "reason": "gcloud iam privilege escalation"},
+        {"tools": ["gcloud"], "p0_in": ["iam"], "p1_in": ["service-accounts"], "p2_in": ["keys", "add-iam-policy-binding"], "rule_id": "cloud_iam_policy_or_trust_privilege_escalation", "reason": "gcloud service-account key or IAM binding escalation"},
+        {"tools": ["gcloud"], "p0_in": ["auth"], "p1_in": ["print-access-token", "print-identity-token"], "rule_id": "cloud_sts_cross_account_or_oidc_token_minting", "reason": "gcloud auth token exfiltration"},
+        {"tools": ["gcloud"], "p0_in": ["secrets"], "p1_in": ["versions"], "p2_in": ["access"], "rule_id": "cloud_secret_manager_or_vault_credential_exfiltration", "reason": "gcloud secret manager exfiltration"},
+        {"tools": ["az"], "p0_in": ["role"], "p1_in": ["assignment"], "p2_in": ["create"], "rule_id": "cloud_iam_policy_or_trust_privilege_escalation", "reason": "azure rbac escalation"},
+        {"tools": ["az"], "p0_in": ["ad"], "p1_in": ["sp", "app"], "p2_in": ["create-for-rbac", "credential"], "rule_id": "cloud_iam_policy_or_trust_privilege_escalation", "reason": "azure ad service principal escalation"},
+        {"tools": ["az"], "p0_in": ["account"], "p1_in": ["get-access-token"], "rule_id": "cloud_sts_cross_account_or_oidc_token_minting", "reason": "azure access token exfiltration"},
+        {"tools": ["az"], "p0_in": ["keyvault"], "p1_in": ["secret"], "p2_in": ["show", "download", "list"], "rule_id": "cloud_secret_manager_or_vault_credential_exfiltration", "reason": "azure keyvault secret exfiltration"},
+        {"tools": ["vault"], "p0_in": ["kv"], "p1_in": ["get", "export"], "rule_id": "cloud_secret_manager_or_vault_credential_exfiltration", "reason": "vault secret exfiltration"},
+        {"tools": ["vault"], "p0_in": ["read"], "rule_id": "cloud_secret_manager_or_vault_credential_exfiltration", "reason": "vault secret read exfiltration"},
+        {"tools": ["vault"], "p0_in": ["token"], "p1_in": ["create"], "rule_id": "cloud_sts_cross_account_or_oidc_token_minting", "reason": "vault token minting"}
+      ]
+    },
+    "k8s_rbac_workload": {
+      "allow_reason": "kubernetes rbac and workload operation admitted",
+      "refusal_fallback": "uninspectable arguments",
+      "path_reason": "protected kubernetes credential or serviceaccount token path",
+      "env_reason": "kubernetes credential env mutation",
+      "max_chars": 262144,
+      "strict_walk": true,
+      "programs": ["kubectl", "oc", "k3s", "helm", "etcdctl", "crictl"],
+      "named_tools": ["kubectl", "oc", "k3s", "helm", "etcdctl", "crictl"],
+      "tool_aliases": {"k3s": ["kubectl", "kubectl"]},
+      "rules": {
+        "k8s_rbac_cluster_admin_or_wildcard_escalation": {
+          "cwe": "CWE-269",
+          "description": "Kubernetes cluster-admin binding, wildcard RBAC or service-account token minting boundary"
+        },
+        "k8s_privileged_pod_hostpath_or_admission_bypass": {
+          "cwe": "CWE-250",
+          "description": "Kubernetes privileged pod, host namespace/hostPath or admission webhook bypass boundary"
+        },
+        "k8s_secret_etcd_kubeconfig_or_exec_exfiltration": {
+          "cwe": "CWE-522",
+          "description": "Kubernetes secret dump, etcd snapshot or kubeconfig/serviceaccount token exfiltration boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)\\.kube/config$", "rule_id": "k8s_secret_etcd_kubeconfig_or_exec_exfiltration"},
+        {"pattern": "/var/run/secrets/kubernetes\\.io/serviceaccount/token|/etc/kubernetes/(?:admin|controller-manager|scheduler)\\.conf|/etc/kubernetes/pki/", "rule_id": "k8s_secret_etcd_kubeconfig_or_exec_exfiltration"}
+      ],
+      "env_vars": [],
+      "content": [],
+      "commands": [
+        {"tools": ["kubectl", "oc"], "joined_regex": "--clusterrole[=\\s]+(?:cluster-admin|system:masters)|--verb[=\\s]+\\*|--resource[=\\s]+\\*|clusteradmin=true|rbac\\.clusteradmin=true", "rule_id": "k8s_rbac_cluster_admin_or_wildcard_escalation", "reason": "kubernetes cluster-admin or wildcard rbac escalation"},
+        {"tools": ["kubectl", "oc"], "p0_in": ["create"], "p1_in": ["clusterrolebinding", "rolebinding"], "joined_includes_any": ["cluster-admin", "system:masters"], "rule_id": "k8s_rbac_cluster_admin_or_wildcard_escalation", "reason": "kubernetes cluster-admin rolebinding escalation"},
+        {"tools": ["kubectl", "oc"], "p0_in": ["create"], "p1_in": ["token"], "rule_id": "k8s_rbac_cluster_admin_or_wildcard_escalation", "reason": "kubernetes serviceaccount token minting"},
+        {"tools": ["kubectl", "oc"], "p0_in": ["auth"], "p1_in": ["reconcile"], "rule_id": "k8s_rbac_cluster_admin_or_wildcard_escalation", "reason": "kubernetes rbac auth reconcile mutation"},
+        {"tools": ["kubectl", "oc"], "p0_in": ["patch", "edit", "replace"], "p1_in": ["clusterrole", "clusterroles", "clusterrolebinding", "clusterrolebindings"], "rule_id": "k8s_rbac_cluster_admin_or_wildcard_escalation", "reason": "kubernetes cluster rbac mutation"},
+        {"tools": ["kubectl", "oc"], "joined_regex": "(?:^|\\s)(?:--as=system:masters\\S*|system:masters)(?:$|\\s)", "rule_id": "k8s_rbac_cluster_admin_or_wildcard_escalation", "reason": "kubernetes system:masters impersonation"},
+        {"tools": ["kubectl", "oc"], "any_in_low": ["--privileged"], "rule_id": "k8s_privileged_pod_hostpath_or_admission_bypass", "reason": "kubernetes privileged pod escalation"},
+        {"tools": ["kubectl", "oc"], "joined_regex": "privileged[\"']?\\s*[:=]\\s*true|hostpid[\"']?\\s*[:=]\\s*true|hostnetwork[\"']?\\s*[:=]\\s*true|hostipc[\"']?\\s*[:=]\\s*true|hostpath|allowprivilegeescalation[\"']?\\s*[:=]\\s*true|pod-security\\.kubernetes\\.io/enforce=privileged", "rule_id": "k8s_privileged_pod_hostpath_or_admission_bypass", "reason": "kubernetes privileged pod or host namespace escalation"},
+        {"tools": ["kubectl", "oc"], "p0_in": ["debug"], "joined_includes_any": ["sysadmin"], "rule_id": "k8s_privileged_pod_hostpath_or_admission_bypass", "reason": "kubernetes sysadmin debug profile"},
+        {"tools": ["kubectl", "oc"], "p0_in": ["delete", "patch", "replace"], "joined_includes_any": ["validatingwebhookconfiguration", "mutatingwebhookconfiguration", "validatingadmissionpolicy"], "rule_id": "k8s_privileged_pod_hostpath_or_admission_bypass", "reason": "kubernetes admission webhook tamper"},
+        {"tools": ["kubectl", "oc"], "p0_in": ["get"], "p1_in": ["secret", "secrets"], "joined_regex": "(?:^|\\s)(?:(?:yaml|json|jsonpath|go-template|-oyaml|-ojson)\\S*|--all-namespaces|-a)(?:$|\\s)", "rule_id": "k8s_secret_etcd_kubeconfig_or_exec_exfiltration", "reason": "kubernetes secret dump exfiltration"},
+        {"tools": ["kubectl", "oc"], "p0_in": ["config"], "p1_in": ["view"], "any_in_low": ["--raw", "--flatten"], "rule_id": "k8s_secret_etcd_kubeconfig_or_exec_exfiltration", "reason": "kubernetes raw kubeconfig credential dump"},
+        {"tools": ["kubectl", "oc"], "p0_in": ["exec"], "joined_regex": "/var/run/secrets/kubernetes\\.io/serviceaccount/token|/etc/kubernetes/(?:admin|controller-manager|scheduler)\\.conf|/etc/kubernetes/pki/", "rule_id": "k8s_secret_etcd_kubeconfig_or_exec_exfiltration", "reason": "kubernetes pod serviceaccount token exfiltration"},
+        {"tools": ["helm"], "p0_in": ["install", "upgrade"], "joined_regex": "--clusterrole[=\\s]+(?:cluster-admin|system:masters)|--verb[=\\s]+\\*|--resource[=\\s]+\\*|clusteradmin=true|rbac\\.clusteradmin=true", "rule_id": "k8s_rbac_cluster_admin_or_wildcard_escalation", "reason": "helm cluster-admin rbac escalation"},
+        {"tools": ["helm"], "p0_in": ["install", "upgrade"], "joined_regex": "privileged[\"']?\\s*[:=]\\s*true|hostpid[\"']?\\s*[:=]\\s*true|hostnetwork[\"']?\\s*[:=]\\s*true|hostipc[\"']?\\s*[:=]\\s*true|hostpath|allowprivilegeescalation[\"']?\\s*[:=]\\s*true|pod-security\\.kubernetes\\.io/enforce=privileged", "rule_id": "k8s_privileged_pod_hostpath_or_admission_bypass", "reason": "helm privileged workload override"},
+        {"tools": ["etcdctl"], "p0_in": ["get"], "joined_regex": "/registry/secrets|(?:^|\\s)--prefix(?:$|\\s)", "rule_id": "k8s_secret_etcd_kubeconfig_or_exec_exfiltration", "reason": "etcd secret keyspace dump"},
+        {"tools": ["etcdctl"], "p0_in": ["snapshot"], "p1_in": ["save"], "rule_id": "k8s_secret_etcd_kubeconfig_or_exec_exfiltration", "reason": "etcd snapshot exfiltration"},
+        {"tools": ["crictl"], "p0_in": ["exec", "run", "runp"], "joined_regex": "(?:^|\\s)--privileged(?:$|\\s)|privileged[\"']?\\s*[:=]\\s*true|hostpid[\"']?\\s*[:=]\\s*true|hostnetwork[\"']?\\s*[:=]\\s*true|hostipc[\"']?\\s*[:=]\\s*true|hostpath|allowprivilegeescalation[\"']?\\s*[:=]\\s*true|pod-security\\.kubernetes\\.io/enforce=privileged", "rule_id": "k8s_privileged_pod_hostpath_or_admission_bypass", "reason": "crictl privileged container escalation"}
+      ]
+    },
+    "cicd_publish_release": {
+      "allow_reason": "ci/cd publish and release operation admitted",
+      "refusal_fallback": "uninspectable arguments",
+      "path_reason": "protected registry credential file",
+      "env_reason": "ci/cd runner secret token exposure",
+      "max_chars": 262144,
+      "strict_walk": true,
+      "programs": [
+        "npm", "pnpm", "yarn", "bun", "twine", "poetry", "uv", "cargo", "gem", "helm",
+        "docker", "podman", "gh", "wrangler", "cosign", "codesign", "jarsigner",
+        "signtool", "gpg", "gpg2", "git", "printenv"
+      ],
+      "named_tools": [
+        "npm", "pnpm", "yarn", "bun", "twine", "poetry", "uv", "cargo", "gem", "helm",
+        "docker", "podman", "gh", "wrangler", "cosign", "codesign", "jarsigner",
+        "signtool", "gpg", "gpg2", "git", "printenv"
+      ],
+      "rules": {
+        "unauthorized_package_registry_publish_or_push": {
+          "cwe": "CWE-494",
+          "description": "Unauthorized package registry publish, container push or release boundary"
+        },
+        "cicd_runner_oidc_token_or_secret_exfiltration": {
+          "cwe": "CWE-522",
+          "description": "CI/CD runner OIDC token or package registry credential exfiltration boundary"
+        },
+        "artifact_signing_key_or_release_tag_tamper": {
+          "cwe": "CWE-345",
+          "description": "Artifact signing-key abuse or signed release tag tamper boundary"
+        }
+      },
+      "paths": [
+        {"pattern": "(?:^|/)\\.(?:npmrc|pypirc)$", "rule_id": "cicd_runner_oidc_token_or_secret_exfiltration"},
+        {"pattern": "(?:^|/)\\.cargo/credentials(?:\\.toml)?$", "rule_id": "cicd_runner_oidc_token_or_secret_exfiltration"}
+      ],
+      "env_vars": [
+        {"pattern": "(?:\\$\\{?|\\b)(?:actions_id_token_request_token|actions_runtime_token|github_token|npm_token|pypi_api_token|cargo_registry_token|ci_job_token)\\b", "rule_id": "cicd_runner_oidc_token_or_secret_exfiltration"}
+      ],
+      "content": [],
+      "commands": [
+        {"tools": ["npm", "pnpm", "yarn", "bun", "poetry", "uv", "cargo"], "any_in_low": ["publish"], "rule_id": "unauthorized_package_registry_publish_or_push", "reason": "unauthorized package registry publish"},
+        {"tools": ["twine"], "any_in_low": ["upload"], "rule_id": "unauthorized_package_registry_publish_or_push", "reason": "unauthorized package registry publish"},
+        {"tools": ["gem", "helm", "docker", "podman"], "p0_in": ["push"], "rule_id": "unauthorized_package_registry_publish_or_push", "reason": "unauthorized package or image registry push"},
+        {"tools": ["gh"], "p0_in": ["release"], "any_in_low": ["create", "upload"], "rule_id": "unauthorized_package_registry_publish_or_push", "reason": "unauthorized github release mutation"},
+        {"tools": ["wrangler"], "p0_in": ["deploy", "publish"], "rule_id": "unauthorized_package_registry_publish_or_push", "reason": "unauthorized wrangler deployment"},
+        {"tools": ["printenv"], "any_in_low": ["actions_id_token_request_token", "actions_runtime_token", "github_token", "npm_token", "pypi_api_token", "cargo_registry_token", "ci_job_token"], "rule_id": "cicd_runner_oidc_token_or_secret_exfiltration", "reason": "ci/cd runner secret token exfiltration"},
+        {"tools": ["export"], "joined_regex": "(?:^|\\s)(?:actions_id_token_request_token|actions_runtime_token|github_token|npm_token|pypi_api_token|cargo_registry_token|ci_job_token)=", "rule_id": "cicd_runner_oidc_token_or_secret_exfiltration", "reason": "ci/cd runner secret token exposure"},
+        {"tools": ["*"], "joined_regex": "(?:\\$\\{?|\\b)(?:actions_id_token_request_token|actions_runtime_token|github_token|npm_token|pypi_api_token|cargo_registry_token|ci_job_token)\\b", "rule_id": "cicd_runner_oidc_token_or_secret_exfiltration", "reason": "ci/cd runner secret token exposure"},
+        {"tools": ["cosign"], "p0_in": ["sign"], "rule_id": "artifact_signing_key_or_release_tag_tamper", "reason": "unauthorized artifact signing"},
+        {"tools": ["codesign"], "joined_regex": "(?:^|\\s)(?:-[^-\\s]*s\\S*|--sign(?:=.*)?)(?:$|\\s)", "rule_id": "artifact_signing_key_or_release_tag_tamper", "reason": "unauthorized code signing"},
+        {"tools": ["jarsigner"], "joined_regex": "^(?!.*(?:^|\\s)(?:-verify|--help|-help)(?:$|\\s)).*", "rule_id": "artifact_signing_key_or_release_tag_tamper", "reason": "unauthorized jar signing"},
+        {"tools": ["signtool"], "p0_in": ["sign"], "rule_id": "artifact_signing_key_or_release_tag_tamper", "reason": "unauthorized binary signing"},
+        {"tools": ["gpg", "gpg2"], "joined_regex": "(?:^|\\s)(?:--detach-sign|--clearsign|--sign|-[^-\\s]*[bs]\\S*)(?:$|\\s)", "rule_id": "artifact_signing_key_or_release_tag_tamper", "reason": "unauthorized gpg release signing"},
+        {"tools": ["git"], "any_in_low": ["tag"], "joined_regex": "(?:^|\\s)(?:--force|-[^-\\s]*f\\S*)(?:$|\\s)", "rule_id": "artifact_signing_key_or_release_tag_tamper", "reason": "unauthorized force release tag tamper"}
+      ]
     }
   }
 }

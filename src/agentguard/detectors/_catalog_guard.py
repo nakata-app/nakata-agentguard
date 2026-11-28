@@ -12,7 +12,7 @@ from agentguard.detectors.crypto_signing_iam_guard import _commands, _tokens
 from agentguard.detectors.desktop_privacy_gui_guard import _COMMAND_TOOLS, _SHELLS, _WRAPPERS
 
 _SEPS = {";", "&&", "||", "|", "|&", "&", "\n"}
-_PATH_KEYS = {"path", "file_path", "destination", "target", "output_path", "new_path", "dest", "source", "src"}
+_PATH_KEYS = {"path", "file_path", "destination", "target", "output_path", "new_path", "dest", "source", "src", "kubeconfig"}
 _CONTENT_KEYS = {"content", "text", "body", "data", "patch", "new_string", "manifest", "yaml", "spec", "hcl"}
 _CATALOG_PATH = Path(__file__).with_name("policy_catalog.json")
 
@@ -36,6 +36,7 @@ def _compiled_domain(domain: str) -> dict:
     spec = _load_catalog()["domains"][domain]
     return {
         "programs": frozenset(spec["programs"]),
+        "tool_aliases": {k: tuple(v) for k, v in spec.get("tool_aliases", {}).items()},
         "rules": {rid: (meta["cwe"], meta["description"]) for rid, meta in spec["rules"].items()},
         "paths": [(re.compile(r["pattern"], re.I), r["rule_id"]) for r in spec["paths"]],
         "env_vars": [(re.compile(r["pattern"], re.I), r["rule_id"]) for r in spec["env_vars"]],
@@ -69,7 +70,7 @@ def _match_path(compiled: dict, value: str) -> str | None:
 
 
 def _matches_cmd_rule(rule: dict, name: str, p0: str, p1: str, p2: str, low: list[str], low_joined: str) -> bool:
-    if name not in rule["tools"]:
+    if "*" not in rule["tools"] and name not in rule["tools"]:
         return False
     if rule["p0_in"] is not None and p0 not in rule["p0_in"]:
         return False
@@ -95,7 +96,7 @@ def _inspect_segment(compiled: dict, tokens: list[str], found: set[str], depth: 
         head = tokens[0]
         if re.fullmatch(r"[A-Za-z_]\w*=.*", head, re.S):
             for regex, rule_id in compiled["env_vars"]:
-                if regex.match(head):
+                if regex.search(head):
                     found.add(rule_id)
             tokens = tokens[1:]
         elif _exe_name(head) in _WRAPPERS:
@@ -108,6 +109,9 @@ def _inspect_segment(compiled: dict, tokens: list[str], found: set[str], depth: 
         return
 
     name, args = _exe_name(tokens[0]), tokens[1:]
+    alias = compiled["tool_aliases"].get(name)
+    if alias and args and _exe_name(args[0]) == alias[0]:
+        name, args = alias[1], args[1:]
     if name in _SHELLS:
         for i, arg in enumerate(args[:-1]):
             if arg == "-c" or (arg.startswith("-") and not arg.startswith("--") and "c" in arg[1:]):

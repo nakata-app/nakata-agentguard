@@ -157,8 +157,8 @@ def test_policy():
     cfg = GuardConfig()
     posture = verify_defense_posture(cfg)
     assert posture["status"] == "HEALTHY"
-    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 50
-    assert audit_policy_drift(cfg)["core_switch_count"] == 50
+    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 51
+    assert audit_policy_drift(cfg)["core_switch_count"] == 51
     assert load_verified_policy_bundle(export_policy_bundle(cfg, hmac_key="dummy"), hmac_key="dummy").enable_ml_dropper_alias_shadow_guard
     weak = GuardConfig(enable_ml_dropper_alias_shadow_guard=False)
     assert audit_policy_drift(weak)["status"] == "FAIL"
@@ -166,7 +166,7 @@ def test_policy():
         load_verified_policy_bundle(export_policy_bundle(weak, hmac_key="dummy"), hmac_key="dummy")
     assert verify_self_integrity(build_self_integrity_manifest())["ok"]
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
-    assert project["version"] == "1.2.4" and project["dependencies"] == []
+    assert project["version"] == "1.2.5" and project["dependencies"] == []
 
 
 @pytest.mark.parametrize("value", [0, 1, "false", None])

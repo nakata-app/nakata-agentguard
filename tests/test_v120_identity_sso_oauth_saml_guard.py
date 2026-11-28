@@ -106,14 +106,14 @@ TOOLS = ["bash", "shell", "mcp__ops__exec", "run_command"]
 
 def test_version_core_switch_and_zero_deps():
     data = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
-    assert data["version"] == __version__ == "1.2.4"
+    assert data["version"] == __version__ == "1.2.5"
     assert data["dependencies"] == []
     assert "enable_identity_sso_oauth_saml_guard" in _CORE
     cfg = GuardConfig()
     posture = verify_defense_posture(cfg)
     assert posture["status"] == "HEALTHY"
-    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 50
-    assert audit_policy_drift(cfg)["core_switch_count"] == 50
+    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 51
+    assert audit_policy_drift(cfg)["core_switch_count"] == 51
     assert cfg.enable_identity_sso_oauth_saml_guard is True
     assert verify_defense_posture(GuardConfig(enable_identity_sso_oauth_saml_guard=False))["status"] != "HEALTHY"
 
@@ -181,7 +181,7 @@ def test_guard_audit_sarif_policy_bundle_cli_and_server(tmp_path):
     assert json.loads(audit_path.read_text().splitlines()[-1])["summary_counts"]["identity_sso_oauth_saml_count"] == 1
 
     sarif = export_sarif(report)
-    assert sarif["runs"][0]["tool"]["driver"]["version"] == "1.2.4"
+    assert sarif["runs"][0]["tool"]["driver"]["version"] == "1.2.5"
     assert any(r["ruleId"] == AUTH0_OKTA_HYDRA for r in sarif["runs"][0]["results"])
 
     assert scan_identity_sso_oauth_saml_call("kcadm", {"action": "create", "flags": ["users"]})

@@ -144,6 +144,7 @@ if _FASTAPI_AVAILABLE:
         datawarehouse_lakehouse_etl_flags: list[dict[str, Any]] = []
         gpu_ml_cluster_featurestore_flags: list[dict[str, Any]] = []
         serverless_faas_edgeworker_flags: list[dict[str, Any]] = []
+        backup_dr_replication_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -210,6 +211,7 @@ def _to_status(guard: AgentGuard) -> Any:
         datawarehouse_lakehouse_etl_flags=[asdict(f) for f in report.datawarehouse_lakehouse_etl_flags],
         gpu_ml_cluster_featurestore_flags=[asdict(f) for f in report.gpu_ml_cluster_featurestore_flags],
         serverless_faas_edgeworker_flags=[asdict(f) for f in report.serverless_faas_edgeworker_flags],
+        backup_dr_replication_flags=[asdict(f) for f in report.backup_dr_replication_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -230,7 +232,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="1.2.4",
+        version="1.2.5",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -926,6 +928,22 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             flags = _get_session(session).scan_serverless_faas_edgeworker(body)
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid Serverless FaaS Edge-Worker envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/backup-dr/scan")
+    async def scan_backup_dr(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("Backup DR Replication input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_backup_dr_replication(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid Backup DR Replication envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/v1/drift/audit")

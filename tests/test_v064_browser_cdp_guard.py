@@ -208,7 +208,7 @@ def test_integrity_and_defaults():
     assert verify_self_integrity(manifest, expected_sha256=manifest["manifest_sha256"])["ok"]
     assert any("browser_cdp_guard.py" in name for name in manifest["files"])
     project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
-    assert project["dependencies"] == [] and project["version"] == "1.2.0"
+    assert project["dependencies"] == [] and project["version"] == "1.2.1"
     posture = verify_defense_posture(GuardConfig())
     assert posture["status"] == "HEALTHY"
-    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 46
+    assert sum(c["check"].startswith("enable_") for c in posture["checks"]) == 47

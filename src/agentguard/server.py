@@ -140,6 +140,7 @@ if _FASTAPI_AVAILABLE:
         observability_otel_siem_flags: list[dict[str, Any]] = []
         secret_manager_vault_hsm_flags: list[dict[str, Any]] = []
         identity_sso_oauth_saml_flags: list[dict[str, Any]] = []
+        apigw_waf_cdn_ratelimit_flags: list[dict[str, Any]] = []
         redacted_output: str | None = None
         audit_entry_hash: str | None = None
 
@@ -202,6 +203,7 @@ def _to_status(guard: AgentGuard) -> Any:
         observability_otel_siem_flags=[asdict(f) for f in report.observability_otel_siem_flags],
         secret_manager_vault_hsm_flags=[asdict(f) for f in report.secret_manager_vault_hsm_flags],
         identity_sso_oauth_saml_flags=[asdict(f) for f in report.identity_sso_oauth_saml_flags],
+        apigw_waf_cdn_ratelimit_flags=[asdict(f) for f in report.apigw_waf_cdn_ratelimit_flags],
         redacted_output=report.redacted_output,
         audit_entry_hash=report.audit_entry_hash,
     )
@@ -222,7 +224,7 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
 
     app = FastAPI(
         title="agentguard",
-        version="1.2.0",
+        version="1.2.1",
         description="Agentic loop and safety monitor daemon",
     )
 
@@ -854,6 +856,22 @@ def create_app(config: GuardConfig | None = None, webhook_url: str | None = None
             flags = _get_session(session).scan_identity_sso_oauth_saml(body)
         except (OSError, ValueError, TypeError, RecursionError):
             raise HTTPException(status_code=422, detail="invalid Identity SSO OAuth SAML envelope") from None
+        return {"ok": not flags, "flags": [asdict(f) for f in flags]}
+
+    @app.post("/v1/apigw-waf/scan")
+    async def scan_apigw_waf(request: Request, session: str = Query(default="default")):
+        from agentguard.policy_bundle import _unique
+
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise ValueError("API-Gateway WAF CDN Rate-Limit input size limit")
+                raw.extend(chunk)
+            body = json.loads(raw, object_pairs_hook=_unique)
+            flags = _get_session(session).scan_apigw_waf_cdn_ratelimit(body)
+        except (OSError, ValueError, TypeError, RecursionError):
+            raise HTTPException(status_code=422, detail="invalid API-Gateway WAF CDN Rate-Limit envelope") from None
         return {"ok": not flags, "flags": [asdict(f) for f in flags]}
 
     @app.post("/v1/drift/audit")

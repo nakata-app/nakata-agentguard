@@ -13,6 +13,7 @@ Quick start::
 
 from agentguard.allowlist import Allowlist
 from agentguard.audit_chain import TamperEvidentAuditChain, verify_audit_chain
+from agentguard.detectors.apigw_waf_cdn_ratelimit_guard import scan_apigw_waf_cdn_ratelimit_call
 from agentguard.detectors.archive_symlink_ipc_guard import scan_archive_symlink_ipc_call
 from agentguard.detectors.broker_queue_cache_guard import scan_broker_queue_cache_call
 from agentguard.detectors.browser_cdp_guard import scan_browser_cdp_call
@@ -99,7 +100,7 @@ from agentguard.posture import verify_defense_posture
 from agentguard.sarif import export_sarif
 from agentguard.self_integrity import build_self_integrity_manifest, verify_self_integrity
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 __all__ = [
     "AgentGuard",
     "GuardConfig",
@@ -169,6 +170,7 @@ __all__ = [
     "scan_observability_otel_siem_call",
     "scan_secret_manager_vault_hsm_call",
     "scan_identity_sso_oauth_saml_call",
+    "scan_apigw_waf_cdn_ratelimit_call",
     "audit_policy_drift",
     "sign_policy_drift_receipt",
     "verify_policy_drift_receipt",
